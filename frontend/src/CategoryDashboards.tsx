@@ -1,0 +1,1064 @@
+import { useMemo, useState } from 'react';
+import {
+  AlertOctagon,
+  ArrowRight,
+  ArrowUpRight,
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock3,
+  Flame,
+  GitPullRequest,
+  LockKeyhole,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Timer,
+  TrendingUp,
+  XCircle,
+} from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  CabChangeItem,
+  DashboardCategoriesData,
+  SocAlert,
+  WorkRecord,
+} from './api';
+import {
+  ExposureMode,
+  getRiskCoordinates,
+  HeatmapSelection,
+  RiskImpactHeatmap,
+} from './RiskImpactHeatmap';
+
+export type DashboardCategory = 'EXECUTIVE' | 'SOC' | 'CHANGE_DASH' | 'RISK_DASH';
+
+function formatShortWindow(start?: string, end?: string) {
+  if (!start) return 'Window TBD';
+  const s = new Date(start);
+  const datePart = s.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const startTime = s.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  if (!end) return `${datePart} · ${startTime}`;
+  const e = new Date(end);
+  const endTime = e.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return `${datePart} · ${startTime}–${endTime}`;
+}
+
+function formatAge(iso: string) {
+  const diffMin = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const hrs = Math.round(diffMin / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.round(hrs / 24)}d ago`;
+}
+
+function formatLabel(value: string) {
+  return value.replaceAll('_', ' ').toLowerCase();
+}
+
+export function ExecutiveDashboard({
+  data,
+  onNavigate,
+}: {
+  data: DashboardCategoriesData['executive'];
+  onNavigate: (target: string) => void;
+}) {
+  return (
+    <div className="cat-stack">
+      <div className="insight-grid">
+        <button className="insight-card" onClick={() => onNavigate('COMPLIANCE')}>
+          <div className="insight-icon blue">
+            <ShieldCheck size={18} />
+          </div>
+          <div className="insight-label">Security posture</div>
+          <div className="insight-value tabular-nums">{data.postureScore}%</div>
+          <div className="insight-detail">Weighted control &amp; risk index</div>
+          <ArrowUpRight className="insight-arrow" size={15} />
+        </button>
+
+        <button className="insight-card" onClick={() => onNavigate('RISK_DASH')}>
+          <div className="insight-icon purple">
+            <ShieldAlert size={18} />
+          </div>
+          <div className="insight-label">Major open risks</div>
+          <div className="insight-value tabular-nums">{data.majorRisksCount}</div>
+          <div className="insight-detail">Critical &amp; high residual exposure</div>
+          <ArrowUpRight className="insight-arrow" size={15} />
+        </button>
+
+        <button className="insight-card" onClick={() => onNavigate('SOC')}>
+          <div className="insight-icon red">
+            <AlertOctagon size={18} />
+          </div>
+          <div className="insight-label">Active incidents</div>
+          <div className="insight-value tabular-nums">{data.activeIncidentsCount}</div>
+          <div className="insight-detail tabular-nums">
+            {data.criticalIncidentsCount} critical / high priority
+          </div>
+          <ArrowUpRight className="insight-arrow" size={15} />
+        </button>
+
+        <button className="insight-card" onClick={() => onNavigate('COMPLIANCE')}>
+          <div className="insight-icon green">
+            <ClipboardCheck size={18} />
+          </div>
+          <div className="insight-label">Compliance readiness</div>
+          <div className="insight-value tabular-nums">{data.compliancePct}%</div>
+          <div className="insight-detail tabular-nums">
+            {data.passedControls} of {data.totalControls} controls passing
+          </div>
+          <ArrowUpRight className="insight-arrow" size={15} />
+        </button>
+      </div>
+
+      <div className="admin-grid">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <TrendingUp size={16} /> Security posture &amp; compliance trajectory
+              </h3>
+              <p>Six-month governance index across enterprise controls and risk closure</p>
+            </div>
+            <span className="cat-meta-text">Monthly · Tabular index</span>
+          </div>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={240}>
+              <AreaChart data={data.postureTrend} margin={{ top: 12, right: 16, left: -12, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="postureGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#2866d8" stopOpacity={0.22} />
+                    <stop offset="95%" stopColor="#2866d8" stopOpacity={0} />
+                  </linearGradient>
+                  <linearGradient id="complianceGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#29bd83" stopOpacity={0.18} />
+                    <stop offset="95%" stopColor="#29bd83" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                <YAxis domain={[50, 100]} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: 8,
+                    border: '1px solid #dfe6ef',
+                    fontSize: 11,
+                    boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)',
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="posture"
+                  name="Posture %"
+                  stroke="#2866d8"
+                  strokeWidth={2.2}
+                  fill="url(#postureGrad)"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="compliance"
+                  name="Compliance %"
+                  stroke="#29bd83"
+                  strokeWidth={2}
+                  fill="url(#complianceGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <Shield size={16} /> Regulatory compliance posture
+              </h3>
+              <p>Control effectiveness across banking frameworks</p>
+            </div>
+            <button className="text-btn" onClick={() => onNavigate('COMPLIANCE')}>
+              Audit view <ArrowUpRight size={14} />
+            </button>
+          </div>
+          <div className="framework-list">
+            {data.frameworks.map((fw) => (
+              <div className="framework-row" key={fw.id}>
+                <div className="framework-top">
+                  <div>
+                    <b>{fw.name}</b>
+                    <span className="cat-meta-text">
+                      {fw.scope} · Audit {fw.nextAudit}
+                    </span>
+                  </div>
+                  <div className="framework-score tabular-nums">
+                    <strong>{fw.readinessPct}%</strong>
+                    <small>
+                      {fw.passedControls}/{fw.totalControls}
+                    </small>
+                  </div>
+                </div>
+                <div className="progress-track">
+                  <span
+                    className={
+                      fw.readinessPct >= 90
+                        ? 'bar-green'
+                        : fw.readinessPct >= 85
+                        ? 'bar-blue'
+                        : 'bar-amber'
+                    }
+                    style={{ width: `${fw.readinessPct}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      <div className="admin-grid second-row">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <ShieldAlert size={16} /> Major risks requiring executive oversight
+              </h3>
+              <p>Critical and high-impact open risks across banking services</p>
+            </div>
+            <button className="text-btn" onClick={() => onNavigate('RISK_DASH')}>
+              Risk dashboard <ArrowRight size={14} />
+            </button>
+          </div>
+          <div className="compact-list">
+            {data.majorRisks.map((risk) => (
+              <button
+                key={risk.id}
+                className="compact-row"
+                onClick={() => onNavigate('RISK_DASH')}
+              >
+                <div className="compact-main">
+                  <div className="compact-title-line">
+                    <span className="record-key tabular-nums">{risk.recordKey}</span>
+                    <b>{risk.title}</b>
+                  </div>
+                  <span className="cat-meta-text">
+                    {risk.service || 'Enterprise'} · {risk.owner || 'Unassigned'} · Treatment{' '}
+                    {risk.treatmentProgress ?? 40}%
+                  </span>
+                </div>
+                <span className={`priority ${risk.priority.toLowerCase()}`}>
+                  <i />
+                  {risk.priority}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <AlertOctagon size={16} /> Active security &amp; service incidents
+              </h3>
+              <p>Live operational disruptions and SOC investigations</p>
+            </div>
+            <button className="text-btn" onClick={() => onNavigate('SOC')}>
+              SOC dashboard <ArrowRight size={14} />
+            </button>
+          </div>
+          <div className="compact-list">
+            {data.priorityIncidents.map((inc) => (
+              <button
+                key={inc.id}
+                className="compact-row"
+                onClick={() => onNavigate('SOC')}
+              >
+                <div className="compact-main">
+                  <div className="compact-title-line">
+                    <span className="record-key tabular-nums">{inc.recordKey}</span>
+                    <b>{inc.title}</b>
+                  </div>
+                  <span className="cat-meta-text">
+                    {inc.service || 'Infrastructure'} · {inc.owner || 'SOC'} ·{' '}
+                    {formatLabel(inc.status)}
+                  </span>
+                </div>
+                <span className={`priority ${inc.priority.toLowerCase()}`}>
+                  <i />
+                  {inc.priority}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export function SocDashboard({
+  data,
+  onAlertAction,
+  busyId,
+  onNavigate,
+}: {
+  data: DashboardCategoriesData['soc'];
+  onAlertAction: (id: string, action: 'ACKNOWLEDGE' | 'CONTAIN' | 'ESCALATE') => void;
+  busyId: string | null;
+  onNavigate: (target: string) => void;
+}) {
+  const [alertFilter, setAlertFilter] = useState<'ALL' | 'UNACKNOWLEDGED' | 'INVESTIGATING' | 'CONTAINED'>('ALL');
+
+  const filteredAlerts = useMemo(() => {
+    if (alertFilter === 'ALL') return data.alerts;
+    return data.alerts.filter((a) => a.status === alertFilter);
+  }, [data.alerts, alertFilter]);
+
+  return (
+    <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon red">
+            <Flame size={18} />
+          </div>
+          <div className="insight-label">Open security alerts</div>
+          <div className="insight-value tabular-nums">{data.openAlertsCount}</div>
+          <div className="insight-detail tabular-nums">
+            {data.totalAlertsCount} total detections in queue
+          </div>
+        </div>
+
+        <button className="insight-card" onClick={() => onNavigate('INCIDENT')}>
+          <div className="insight-icon amber">
+            <AlertOctagon size={18} />
+          </div>
+          <div className="insight-label">Critical / high incidents</div>
+          <div className="insight-value tabular-nums">{data.criticalHighIncidentsCount}</div>
+          <div className="insight-detail tabular-nums">
+            {data.activeIncidentsCount} total active incidents
+          </div>
+          <ArrowUpRight className="insight-arrow" size={15} />
+        </button>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon blue">
+            <Timer size={18} />
+          </div>
+          <div className="insight-label">Mean time to detect</div>
+          <div className="insight-value tabular-nums">{data.mttdMinutes}m</div>
+          <div className="insight-detail">Target &le; 15m across SIEM/EDR</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon green">
+            <Clock3 size={18} />
+          </div>
+          <div className="insight-label">Mean time to respond</div>
+          <div className="insight-value tabular-nums">{data.mttrMinutes}m</div>
+          <div className="insight-detail tabular-nums">
+            {data.slaCompliancePct}% within SLA target
+          </div>
+        </div>
+      </div>
+
+      <div className="admin-grid">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <ShieldAlert size={16} /> 7-day alert &amp; incident severity volume
+              </h3>
+              <p>Daily detections grouped by severity across banking telemetry</p>
+            </div>
+            <span className="cat-meta-text">Critical · High · Medium</span>
+          </div>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={235}>
+              <BarChart data={data.responseTrend} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
+                <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: 8,
+                    border: '1px solid #dfe6ef',
+                    fontSize: 11,
+                  }}
+                />
+                <Bar dataKey="critical" name="Critical" stackId="sev" fill="#df6269" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="high" name="High" stackId="sev" fill="#e6a34e" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="medium" name="Medium" stackId="sev" fill="#5282ca" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <Timer size={16} /> Severity &amp; response SLA breakdown
+              </h3>
+              <p>Alert distribution and incident containment metrics</p>
+            </div>
+          </div>
+          <div className="severity-list">
+            {data.severityBreakdown.map((row) => (
+              <div className="severity-row" key={row.severity}>
+                <div className="severity-meta">
+                  <span className={`priority ${row.severity.toLowerCase()}`}>
+                    <i />
+                    {row.severity}
+                  </span>
+                  <span className="cat-meta-text tabular-nums">
+                    {row.alerts} alerts · {row.incidents} incidents
+                  </span>
+                </div>
+                <div className="progress-track">
+                  <span
+                    className={
+                      row.severity === 'CRITICAL'
+                        ? 'bar-red'
+                        : row.severity === 'HIGH'
+                        ? 'bar-amber'
+                        : row.severity === 'MEDIUM'
+                        ? 'bar-blue'
+                        : 'bar-green'
+                    }
+                    style={{ width: `${Math.min(100, Math.max(8, (row.alerts + row.incidents) * 16))}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+            <div className="sla-summary-grid">
+              <div>
+                <b className="tabular-nums">{data.mttdMinutes} min</b>
+                <small>Avg detection (MTTD)</small>
+              </div>
+              <div>
+                <b className="tabular-nums">{data.mttrMinutes} min</b>
+                <small>Avg containment (MTTR)</small>
+              </div>
+              <div>
+                <b className="tabular-nums">{data.slaCompliancePct}%</b>
+                <small>SLA target met</small>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section className="panel table-panel">
+        <div className="panel-head">
+          <div>
+            <h3>
+              <LockKeyhole size={16} /> Security alert triage queue
+            </h3>
+            <p>Acknowledge, contain, or escalate detections into formal incidents</p>
+          </div>
+          <div className="seg-filter" role="tablist" aria-label="Filter SOC alerts">
+            {(['ALL', 'UNACKNOWLEDGED', 'INVESTIGATING', 'CONTAINED'] as const).map((st) => (
+              <button
+                key={st}
+                className={alertFilter === st ? 'active' : ''}
+                onClick={() => setAlertFilter(st)}
+              >
+                {st === 'ALL' ? 'All alerts' : formatLabel(st)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ALERT</th>
+                <th>DETECTION RULE / SOURCE</th>
+                <th>ASSET / SERVICE</th>
+                <th>SEVERITY</th>
+                <th>STATUS</th>
+                <th>DETECTED</th>
+                <th>ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredAlerts.length ? (
+                filteredAlerts.map((alert: SocAlert) => (
+                  <tr key={alert.id}>
+                    <td>
+                      <b className="record-key tabular-nums">{alert.id}</b>
+                      <small className="tabular-nums">MTTD {alert.mttdMinutes}m</small>
+                    </td>
+                    <td>
+                      <b className="record-title">{alert.rule}</b>
+                      <small>{alert.source}</small>
+                    </td>
+                    <td>
+                      <span>{alert.asset}</span>
+                      <small>{alert.service}</small>
+                    </td>
+                    <td>
+                      <span className={`priority ${alert.severity.toLowerCase()}`}>
+                        <i />
+                        {alert.severity}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={`status-pill ${alert.status.toLowerCase()}`}>
+                        {formatLabel(alert.status)}
+                      </span>
+                    </td>
+                    <td className="tabular-nums">{formatAge(alert.detectedAt)}</td>
+                    <td>
+                      <div className="row-actions">
+                        {alert.status === 'UNACKNOWLEDGED' && (
+                          <button
+                            className="btn-inline"
+                            disabled={busyId === alert.id}
+                            onClick={() => onAlertAction(alert.id, 'ACKNOWLEDGE')}
+                          >
+                            Acknowledge
+                          </button>
+                        )}
+                        {alert.status !== 'CONTAINED' && (
+                          <button
+                            className="btn-inline primary"
+                            disabled={busyId === alert.id}
+                            onClick={() => onAlertAction(alert.id, 'CONTAIN')}
+                          >
+                            Contain
+                          </button>
+                        )}
+                        {alert.status !== 'CONTAINED' && (
+                          <button
+                            className="btn-inline danger"
+                            disabled={busyId === alert.id}
+                            onClick={() => onAlertAction(alert.id, 'ESCALATE')}
+                          >
+                            Escalate
+                          </button>
+                        )}
+                        {alert.status === 'CONTAINED' && (
+                          <span className="cat-meta-text">Contained</span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={7} className="empty">
+                    No alerts match the selected status filter.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function ChangeDashboard({
+  data,
+  onCabDecision,
+  busyId,
+  onNavigate,
+}: {
+  data: DashboardCategoriesData['change'];
+  onCabDecision: (id: string, stage: string, decision: 'APPROVE' | 'REJECT') => void;
+  busyId: string | null;
+  onNavigate: (target: string) => void;
+}) {
+  return (
+    <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon amber">
+            <ClipboardCheck size={18} />
+          </div>
+          <div className="insight-label">CAB approvals pending</div>
+          <div className="insight-value tabular-nums">{data.cabPendingCount}</div>
+          <div className="insight-detail">Ready for board decision</div>
+        </div>
+
+        <button className="insight-card" onClick={() => onNavigate('CALENDAR')}>
+          <div className="insight-icon blue">
+            <CalendarClock size={18} />
+          </div>
+          <div className="insight-label">Upcoming changes</div>
+          <div className="insight-value tabular-nums">{data.upcomingCount}</div>
+          <div className="insight-detail">Approved maintenance windows</div>
+          <ArrowUpRight className="insight-arrow" size={15} />
+        </button>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon red">
+            <XCircle size={18} />
+          </div>
+          <div className="insight-label">Failed implementations</div>
+          <div className="insight-value tabular-nums">{data.failedCount}</div>
+          <div className="insight-detail">Rolled back &amp; under RCA</div>
+        </div>
+
+        <button className="insight-card" onClick={() => onNavigate('CHANGE')}>
+          <div className="insight-icon green">
+            <CheckCircle2 size={18} />
+          </div>
+          <div className="insight-label">Change success rate</div>
+          <div className="insight-value tabular-nums">{data.changeSuccessRate}%</div>
+          <div className="insight-detail">Completed without rollback</div>
+          <ArrowUpRight className="insight-arrow" size={15} />
+        </button>
+      </div>
+
+      <section className="panel table-panel">
+        <div className="panel-head">
+          <div>
+            <h3>
+              <GitPullRequest size={16} /> CAB approval queue
+            </h3>
+            <p>
+              Segregation-of-duties enforced · Security, Business, and Technical sign-offs precede final CAB authorization
+            </p>
+          </div>
+          <button className="text-btn" onClick={() => onNavigate('CHANGE')}>
+            All change records <ArrowUpRight size={14} />
+          </button>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>CHANGE KEY</th>
+                <th>TITLE &amp; SERVICE</th>
+                <th>CLASS / RISK</th>
+                <th>STAGE GATE</th>
+                <th>BACKUP</th>
+                <th>CAB DECISION</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.cabQueue.length ? (
+                data.cabQueue.map((chg: CabChangeItem) => {
+                  const stage = chg.nextStage || 'CAB';
+                  return (
+                    <tr key={chg.id}>
+                      <td>
+                        <b className="record-key tabular-nums">{chg.changeKey}</b>
+                        <small>{chg.requester}</small>
+                      </td>
+                      <td>
+                        <b className="record-title">{chg.title}</b>
+                        <small>
+                          {chg.businessService || 'Core Banking'} · {chg.affectedSystem || 'Production'}
+                        </small>
+                      </td>
+                      <td>
+                        <span>{chg.changeType.replaceAll('_', ' ')}</span>
+                        <small className="tabular-nums">
+                          Risk {chg.riskScore ?? '—'}/25 · {chg.priority}
+                        </small>
+                      </td>
+                      <td>
+                        <span className="status-pill pending_approval">Awaiting {stage}</span>
+                        <small className="tabular-nums">
+                          {(chg.approvals || []).length}/4 stages signed
+                        </small>
+                      </td>
+                      <td>
+                        <span className={chg.backupVerified ? 'verified-text' : 'warn-text'}>
+                          {chg.backupVerified ? 'Verified' : 'Pending'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            className="btn-inline primary"
+                            disabled={busyId === chg.id}
+                            onClick={() => onCabDecision(chg.id, stage, 'APPROVE')}
+                          >
+                            Approve {stage}
+                          </button>
+                          <button
+                            className="btn-inline danger"
+                            disabled={busyId === chg.id}
+                            onClick={() => onCabDecision(chg.id, stage, 'REJECT')}
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    All pending CAB requests have been decided.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <div className="admin-grid second-row">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <CalendarClock size={16} /> Upcoming scheduled changes
+              </h3>
+              <p>Approved maintenance windows queued for execution</p>
+            </div>
+            <span className="cat-meta-text tabular-nums">{data.upcomingChanges.length} scheduled</span>
+          </div>
+          <div className="compact-list">
+            {data.upcomingChanges.length ? (
+              data.upcomingChanges.map((chg) => (
+                <div className="compact-row static" key={chg.id}>
+                  <div className="compact-main">
+                    <div className="compact-title-line">
+                      <span className="record-key tabular-nums">{chg.changeKey}</span>
+                      <b>{chg.title}</b>
+                    </div>
+                    <span className="cat-meta-text tabular-nums">
+                      {formatShortWindow(chg.plannedStart, chg.plannedEnd)} · {chg.businessService} · Implementer:{' '}
+                      {chg.implementer || 'Assigned team'}
+                    </span>
+                  </div>
+                  <span className={`status-pill ${chg.status.toLowerCase()}`}>
+                    {formatLabel(chg.status)}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <div className="empty-insight">No upcoming maintenance windows scheduled.</div>
+            )}
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <XCircle size={16} /> Failed implementations &amp; rollbacks
+              </h3>
+              <p>Changes requiring root-cause analysis and test-harness updates</p>
+            </div>
+            <span className="cat-meta-text tabular-nums">{data.failedChanges.length} failed</span>
+          </div>
+          <div className="compact-list">
+            {data.failedChanges.length ? (
+              data.failedChanges.map((chg) => (
+                <div className="failed-item" key={chg.id}>
+                  <div className="failed-top">
+                    <div>
+                      <span className="record-key tabular-nums">{chg.changeKey}</span>
+                      <b>{chg.title}</b>
+                    </div>
+                    <span className="status-pill open">Failed / Rolled back</span>
+                  </div>
+                  <p className="failed-detail">{chg.implementationResult}</p>
+                  {chg.postReview && (
+                    <span className="cat-meta-text">Post-review: {chg.postReview}</span>
+                  )}
+                </div>
+              ))
+            ) : (
+              <div className="empty-insight">
+                <CheckCircle2 size={18} /> No failed implementations in this period.
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export function RiskDashboard({
+  data,
+  onUpdateTreatment,
+  busyId,
+}: {
+  data: DashboardCategoriesData['risk'];
+  onUpdateTreatment: (id: number, progress: number) => void;
+  busyId: string | null;
+}) {
+  const [filterMode, setFilterMode] = useState<'OVERDUE' | 'ACTIVE' | 'ALL'>('ACTIVE');
+  const [exposureMode, setExposureMode] = useState<ExposureMode>('INHERENT');
+  const [heatmapSelection, setHeatmapSelection] = useState<HeatmapSelection>(null);
+
+  const visibleRisks = useMemo(() => {
+    return data.risks.filter((r) => {
+      if (heatmapSelection) {
+        if (['CLOSED', 'RESOLVED', 'REJECTED'].includes(r.status)) return false;
+        const coords = getRiskCoordinates(r, heatmapSelection.mode);
+        if (heatmapSelection.kind === 'CELL') {
+          return (
+            coords.frequency === heatmapSelection.frequency &&
+            coords.impact === heatmapSelection.impact
+          );
+        }
+        return coords.band === heatmapSelection.band;
+      }
+      if (filterMode === 'OVERDUE') return Boolean(r.isOverdue);
+      if (filterMode === 'ACTIVE') return !['CLOSED', 'RESOLVED', 'REJECTED'].includes(r.status);
+      return true;
+    });
+  }, [data.risks, filterMode, heatmapSelection]);
+
+  return (
+    <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon purple">
+            <ShieldAlert size={18} />
+          </div>
+          <div className="insight-label">Active enterprise risks</div>
+          <div className="insight-value tabular-nums">{data.totalActiveRisks}</div>
+          <div className="insight-detail">Across banking control domains</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon red">
+            <AlertOctagon size={18} />
+          </div>
+          <div className="insight-label">Critical / high exposure</div>
+          <div className="insight-value tabular-nums">{data.criticalHighCount}</div>
+          <div className="insight-detail">Priority remediation required</div>
+        </div>
+
+        <button
+          className="insight-card"
+          onClick={() => {
+            setHeatmapSelection(null);
+            setFilterMode('OVERDUE');
+          }}
+        >
+          <div className="insight-icon amber">
+            <Clock3 size={18} />
+          </div>
+          <div className="insight-label">Overdue risks</div>
+          <div className="insight-value tabular-nums">{data.overdueCount}</div>
+          <div className="insight-detail">Past target treatment deadline</div>
+          <ArrowUpRight className="insight-arrow" size={15} />
+        </button>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon green">
+            <TrendingUp size={18} />
+          </div>
+          <div className="insight-label">Avg. treatment progress</div>
+          <div className="insight-value tabular-nums">{data.avgTreatmentProgress}%</div>
+          <div className="insight-detail">Milestones completed</div>
+        </div>
+      </div>
+
+      <div className="admin-grid">
+        <RiskImpactHeatmap
+          risks={data.risks}
+          selection={heatmapSelection}
+          onSelect={setHeatmapSelection}
+          mode={exposureMode}
+          onModeChange={setExposureMode}
+        />
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <ClipboardCheck size={16} /> Treatment progress &amp; overdue summary
+              </h3>
+              <p>Remediation completion by risk treatment strategy</p>
+            </div>
+          </div>
+          <div className="framework-list">
+            {data.treatmentByStrategy.map((item) => (
+              <div className="framework-row" key={item.strategy}>
+                <div className="framework-top">
+                  <div>
+                    <b>{formatLabel(item.strategy)}</b>
+                    <span className="cat-meta-text tabular-nums">{item.count} assigned risks</span>
+                  </div>
+                  <div className="framework-score tabular-nums">
+                    <strong>{item.progressPct}%</strong>
+                  </div>
+                </div>
+                <div className="progress-track">
+                  <span
+                    className={item.progressPct >= 75 ? 'bar-green' : 'bar-blue'}
+                    style={{ width: `${Math.max(4, item.progressPct)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="overdue-callout-list">
+            <div className="overdue-subhead">Overdue remediation alerts</div>
+            {data.overdueRisks.length ? (
+              data.overdueRisks.map((r) => (
+                <div className="overdue-item" key={r.id}>
+                  <div>
+                    <span className="record-key tabular-nums">{r.recordKey}</span>
+                    <b>{r.title}</b>
+                  </div>
+                  <span className="overdue-days tabular-nums">{r.daysOverdue}d overdue</span>
+                </div>
+              ))
+            ) : (
+              <div className="cat-meta-text">All risk treatments are within target dates.</div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      <section className="panel table-panel">
+        <div className="panel-head">
+          <div>
+            <h3>
+              <ShieldAlert size={16} /> Risk register &amp; treatment tracker
+            </h3>
+            <p>
+              {heatmapSelection?.kind === 'CELL'
+                ? `Filtered to ${heatmapSelection.mode.toLowerCase()} exposure · Frequency F${heatmapSelection.frequency} × Impact I${heatmapSelection.impact}`
+                : heatmapSelection?.kind === 'BAND'
+                ? `Filtered to ${heatmapSelection.mode.toLowerCase()} ${heatmapSelection.band.toLowerCase()} exposure band`
+                : 'Track remediation milestones, overdue status, and residual exposure'}
+            </p>
+          </div>
+          <div className="seg-filter" role="tablist" aria-label="Filter risks">
+            {(['ACTIVE', 'OVERDUE', 'ALL'] as const).map((mode) => (
+              <button
+                key={mode}
+                className={!heatmapSelection && filterMode === mode ? 'active' : ''}
+                onClick={() => {
+                  setHeatmapSelection(null);
+                  setFilterMode(mode);
+                }}
+              >
+                {mode === 'ACTIVE'
+                  ? 'Active risks'
+                  : mode === 'OVERDUE'
+                  ? `Overdue (${data.overdueCount})`
+                  : 'All risks'}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>RISK KEY</th>
+                <th>RISK DESCRIPTION</th>
+                <th>EXPOSURE (L&times;I)</th>
+                <th>DUE / SLA</th>
+                <th>TREATMENT PROGRESS</th>
+                <th>UPDATE</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRisks.length ? (
+                visibleRisks.map((risk: WorkRecord) => {
+                  const pct = risk.treatmentProgress ?? 40;
+                  const score = (risk.likelihood ?? 3) * (risk.impact ?? 3);
+                  return (
+                    <tr key={risk.id}>
+                      <td>
+                        <b className="record-key tabular-nums">{risk.recordKey}</b>
+                        <small>{risk.owner || 'Risk Owner'}</small>
+                      </td>
+                      <td>
+                        <b className="record-title">{risk.title}</b>
+                        <small>
+                          {risk.service || 'Enterprise'} · {formatLabel(risk.treatmentStrategy || 'MITIGATE')}
+                        </small>
+                      </td>
+                      <td>
+                        <span className={`priority ${risk.priority.toLowerCase()}`}>
+                          <i />
+                          {risk.priority}
+                        </span>
+                        <small className="tabular-nums">
+                          Score {score}/25 (L{risk.likelihood ?? 3}&times;I{risk.impact ?? 3})
+                        </small>
+                      </td>
+                      <td>
+                        {risk.isOverdue ? (
+                          <span className="overdue-days tabular-nums">
+                            {risk.daysOverdue}d overdue
+                          </span>
+                        ) : (
+                          <span className="tabular-nums">
+                            {risk.dueDate ? new Date(risk.dueDate).toLocaleDateString() : '—'}
+                          </span>
+                        )}
+                        <small>{formatLabel(risk.status)}</small>
+                      </td>
+                      <td>
+                        <div className="inline-progress">
+                          <div className="progress-track">
+                            <span
+                              className={pct >= 100 ? 'bar-green' : pct >= 60 ? 'bar-blue' : 'bar-amber'}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <b className="tabular-nums">{pct}%</b>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          {pct < 100 ? (
+                            <>
+                              <button
+                                className="btn-inline"
+                                disabled={busyId === String(risk.id)}
+                                onClick={() => onUpdateTreatment(risk.id, Math.min(100, pct + 15))}
+                              >
+                                +15%
+                              </button>
+                              <button
+                                className="btn-inline primary"
+                                disabled={busyId === String(risk.id)}
+                                onClick={() => onUpdateTreatment(risk.id, 100)}
+                              >
+                                Complete
+                              </button>
+                            </>
+                          ) : (
+                            <span className="verified-text">Mitigated</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    No risks match the selected filter.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
