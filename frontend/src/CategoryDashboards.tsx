@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Timer,
   TrendingUp,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -37,6 +38,7 @@ import {
 import {
   ExposureMode,
   getRiskCoordinates,
+  HeatmapCellContext,
   HeatmapSelection,
   RiskImpactHeatmap,
 } from './RiskImpactHeatmap';
@@ -801,6 +803,21 @@ export function RiskDashboard({
   const [filterMode, setFilterMode] = useState<'OVERDUE' | 'ACTIVE' | 'ALL'>('ACTIVE');
   const [exposureMode, setExposureMode] = useState<ExposureMode>('INHERENT');
   const [heatmapSelection, setHeatmapSelection] = useState<HeatmapSelection>(null);
+  const [cellModal, setCellModal] = useState<{
+    context: HeatmapCellContext;
+    selectedRiskId: number;
+  } | null>(null);
+
+  const modalBandRisks = useMemo(() => {
+    if (!cellModal) return [];
+    const byId = new Map(data.risks.map((r) => [r.id, r]));
+    return cellModal.context.risks.map((orig) => byId.get(orig.id) ?? orig);
+  }, [cellModal, data.risks]);
+
+  const activeModalRisk = useMemo(() => {
+    if (!cellModal || !modalBandRisks.length) return null;
+    return modalBandRisks.find((r) => r.id === cellModal.selectedRiskId) ?? modalBandRisks[0];
+  }, [cellModal, modalBandRisks]);
 
   const visibleRisks = useMemo(() => {
     return data.risks.filter((r) => {
@@ -875,6 +892,12 @@ export function RiskDashboard({
           onSelect={setHeatmapSelection}
           mode={exposureMode}
           onModeChange={setExposureMode}
+          onOpenCellModal={(ctx, focusedRisk) =>
+            setCellModal({
+              context: ctx,
+              selectedRiskId: focusedRisk?.id ?? ctx.risks[0]?.id,
+            })
+          }
         />
 
         <section className="panel">
@@ -978,7 +1001,30 @@ export function RiskDashboard({
                   const pct = risk.treatmentProgress ?? 40;
                   const score = (risk.likelihood ?? 3) * (risk.impact ?? 3);
                   return (
-                    <tr key={risk.id}>
+                    <tr
+                      key={risk.id}
+                      onClick={() => {
+                        const coords = getRiskCoordinates(risk, exposureMode);
+                        const bandRisks = data.risks.filter((item) => {
+                          if (['CLOSED', 'RESOLVED', 'REJECTED'].includes(item.status)) return false;
+                          const c = getRiskCoordinates(item, exposureMode);
+                          return c.frequency === coords.frequency && c.impact === coords.impact;
+                        });
+                        setCellModal({
+                          context: {
+                            frequency: coords.frequency,
+                            impact: coords.impact,
+                            freqLabel: `Level ${coords.frequency}`,
+                            impactLabel: `Level ${coords.impact}`,
+                            score: coords.score,
+                            band: coords.band,
+                            mode: exposureMode,
+                            risks: bandRisks.length ? bandRisks : [risk],
+                          },
+                          selectedRiskId: risk.id,
+                        });
+                      }}
+                    >
                       <td>
                         <b className="record-key tabular-nums">{risk.recordKey}</b>
                         <small>{risk.owner || 'Risk Owner'}</small>
@@ -1022,7 +1068,7 @@ export function RiskDashboard({
                         </div>
                       </td>
                       <td>
-                        <div className="row-actions">
+                        <div className="row-actions" onClick={(e) => e.stopPropagation()}>
                           {pct < 100 ? (
                             <>
                               <button
@@ -1059,6 +1105,190 @@ export function RiskDashboard({
           </table>
         </div>
       </section>
+
+      {cellModal && activeModalRisk && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="risk-band-modal-title"
+          onClick={() => setCellModal(null)}
+        >
+          <div className="modal risk-band-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <div className="risk-modal-kicker">
+                  <span className={`inspector-band band-${cellModal.context.band.toLowerCase()}`}>
+                    {cellModal.context.band}
+                  </span>
+                  <span className="cat-meta-text tabular-nums">
+                    F{cellModal.context.frequency} ({cellModal.context.freqLabel}) &times; I
+                    {cellModal.context.impact} ({cellModal.context.impactLabel}) · Score{' '}
+                    {cellModal.context.score}/25 · {cellModal.context.mode.toLowerCase()}
+                  </span>
+                </div>
+                <h2 id="risk-band-modal-title">
+                  Frequency-impact band details ({modalBandRisks.length}{' '}
+                  {modalBandRisks.length === 1 ? 'risk' : 'risks'})
+                </h2>
+                <p>
+                  Select any risk in this frequency-impact band to inspect exposure metadata and update treatment progress.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close risk detail modal"
+                onClick={() => setCellModal(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="risk-modal-grid">
+              <div className="risk-band-list" role="listbox" aria-label="Risks in frequency-impact band">
+                <div className="risk-band-list-head">
+                  Risks in band ({modalBandRisks.length})
+                </div>
+                {modalBandRisks.map((r) => {
+                  const selected = r.id === activeModalRisk.id;
+                  const pct = r.treatmentProgress ?? 40;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      className={`risk-band-option ${selected ? 'selected' : ''}`}
+                      onClick={() =>
+                        setCellModal((prev) =>
+                          prev ? { ...prev, selectedRiskId: r.id } : null
+                        )
+                      }
+                    >
+                      <div className="risk-band-option-top">
+                        <span className="record-key tabular-nums">{r.recordKey}</span>
+                        <span className={`priority ${r.priority.toLowerCase()}`}>
+                          <i />
+                          {r.priority}
+                        </span>
+                      </div>
+                      <b>{r.title}</b>
+                      <div className="risk-band-option-meta tabular-nums">
+                        <span>{r.owner || 'Risk Owner'}</span>
+                        <span>{pct}% treated</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="risk-detail-pane">
+                <div className="risk-detail-top">
+                  <div>
+                    <span className="record-key tabular-nums">{activeModalRisk.recordKey}</span>
+                    <h3>{activeModalRisk.title}</h3>
+                  </div>
+                  <span className={`status-pill ${activeModalRisk.status.toLowerCase()}`}>
+                    {formatLabel(activeModalRisk.status)}
+                  </span>
+                </div>
+
+                <p className="risk-detail-desc">
+                  {activeModalRisk.description || 'No detailed risk description recorded.'}
+                </p>
+
+                <div className="risk-detail-meta-grid">
+                  <div>
+                    <small>Business service</small>
+                    <b>{activeModalRisk.service || 'Enterprise'}</b>
+                  </div>
+                  <div>
+                    <small>Affected asset</small>
+                    <b>{activeModalRisk.affectedAsset || '—'}</b>
+                  </div>
+                  <div>
+                    <small>Risk owner</small>
+                    <b>{activeModalRisk.owner || 'Unassigned'}</b>
+                  </div>
+                  <div>
+                    <small>Treatment strategy</small>
+                    <b>{formatLabel(activeModalRisk.treatmentStrategy || 'MITIGATE')}</b>
+                  </div>
+                  <div>
+                    <small>Inherent score (F&times;I)</small>
+                    <b className="tabular-nums">
+                      {(activeModalRisk.likelihood ?? 3) * (activeModalRisk.impact ?? 3)}/25 (F
+                      {activeModalRisk.likelihood ?? 3}&times;I{activeModalRisk.impact ?? 3})
+                    </b>
+                  </div>
+                  <div>
+                    <small>Target deadline</small>
+                    <b className={activeModalRisk.isOverdue ? 'overdue-days tabular-nums' : 'tabular-nums'}>
+                      {activeModalRisk.isOverdue
+                        ? `${activeModalRisk.daysOverdue}d overdue`
+                        : activeModalRisk.dueDate
+                        ? new Date(activeModalRisk.dueDate).toLocaleDateString()
+                        : '—'}
+                    </b>
+                  </div>
+                </div>
+
+                <div className="risk-detail-treatment">
+                  <div className="framework-top">
+                    <b>Treatment progress</b>
+                    <strong className="tabular-nums">
+                      {activeModalRisk.treatmentProgress ?? 40}%
+                    </strong>
+                  </div>
+                  <div className="progress-track">
+                    <span
+                      className={
+                        (activeModalRisk.treatmentProgress ?? 40) >= 100
+                          ? 'bar-green'
+                          : (activeModalRisk.treatmentProgress ?? 40) >= 60
+                          ? 'bar-blue'
+                          : 'bar-amber'
+                      }
+                      style={{ width: `${activeModalRisk.treatmentProgress ?? 40}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="modal-actions risk-modal-actions">
+                  {(activeModalRisk.treatmentProgress ?? 40) < 100 ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={busyId === String(activeModalRisk.id)}
+                        onClick={() =>
+                          onUpdateTreatment(
+                            activeModalRisk.id,
+                            Math.min(100, (activeModalRisk.treatmentProgress ?? 40) + 15)
+                          )
+                        }
+                      >
+                        Record +15% progress
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={busyId === String(activeModalRisk.id)}
+                        onClick={() => onUpdateTreatment(activeModalRisk.id, 100)}
+                      >
+                        <CheckCircle2 size={15} /> Mark mitigated
+                      </button>
+                    </>
+                  ) : (
+                    <span className="verified-text">Risk treatment completed (100%)</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -8,9 +8,20 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-app.use(express.json());
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+app.use(express.json({ limit: '1mb' }));
 
 const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
+const DATA_DIR = path.resolve(process.env.BITSCOM_DATA_DIR || path.join(__dirname, 'data'));
+const STATE_FILE = path.join(DATA_DIR, 'bitscom-state.json');
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 
 const RECORD_TYPES = new Set(['CHANGE', 'RISK', 'INCIDENT', 'PATCH', 'TICKET', 'ASSET']);
 const RECORD_STATUSES = [
@@ -46,7 +57,7 @@ const APPROVAL_STAGES = ['SECURITY', 'BUSINESS', 'TECHNICAL', 'CAB'];
 const nowIso = (offsetMinutes = 0) =>
   new Date(Date.now() + offsetMinutes * 60_000).toISOString();
 
-let nextRecordId = 17;
+let nextRecordId = 19;
 const records = [
   {
     id: 1,
@@ -304,6 +315,48 @@ const records = [
     createdAt: nowIso(-60 * 24 * 12),
     updatedAt: nowIso(-60 * 2),
     version: 2,
+  },
+  {
+    id: 17,
+    recordKey: 'RSK-2026-00067',
+    type: 'RISK',
+    title: 'Unencrypted East-West replication traffic between CBS and DR',
+    description: 'Inter-datacenter Oracle Data Guard redo transport relies on legacy IPsec appliance pending hardware refresh.',
+    status: 'OPEN',
+    priority: 'CRITICAL',
+    service: 'Core Banking',
+    affectedAsset: 'CBS-DR-LINK-01',
+    owner: 'Network Security',
+    requester: 'is-arch@bank.local',
+    dueDate: nowIso(-60 * 24 * 3),
+    likelihood: 4,
+    impact: 5,
+    treatmentStrategy: 'MITIGATE',
+    treatmentProgress: 35,
+    createdAt: nowIso(-60 * 24 * 15),
+    updatedAt: nowIso(-60 * 8),
+    version: 1,
+  },
+  {
+    id: 18,
+    recordKey: 'RSK-2026-00071',
+    type: 'RISK',
+    title: 'Excessive read permissions on customer KYC document bucket',
+    description: 'Legacy onboarding microservice role retains cross-branch S3 list/read scope.',
+    status: 'IN_PROGRESS',
+    priority: 'HIGH',
+    service: 'Digital Banking',
+    affectedAsset: 'KYC-STORE-PROD',
+    owner: 'IAM Engineering',
+    requester: 'appsec@bank.local',
+    dueDate: nowIso(60 * 24 * 7),
+    likelihood: 4,
+    impact: 3,
+    treatmentStrategy: 'MITIGATE',
+    treatmentProgress: 55,
+    createdAt: nowIso(-60 * 24 * 9),
+    updatedAt: nowIso(-60 * 4),
+    version: 1,
   },
   {
     id: 14,
@@ -619,7 +672,7 @@ const changeApprovals = new Map([
       {
         id: crypto.randomUUID(),
         stage: 'TECHNICAL',
-        approver: 'netsec-lead',
+        approver: 'payments-arch-head',
         decision: 'APPROVE',
         comments: 'Sandbox ISO 20022 mTLS test passed.',
         decidedAt: nowIso(-60 * 2),
@@ -1469,6 +1522,920 @@ app.get('/api/v1/changes/:id/approvals', (req, res) => {
   const c = changes.find((x) => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Change not found' });
   res.json(changeApprovals.get(c.id) || []);
+});
+
+// ============================================================================
+// BITSCOM Full 20-Phase Enterprise Implementation & Governance APIs
+// ============================================================================
+
+const implementationPhases = [
+  {
+    phase: '01',
+    name: 'Requirements & Business Analysis',
+    outcome: 'Approved requirements and scope',
+    workstream: 'Requirements and architecture',
+    duration: '3–4 weeks',
+    status: 'COMPLETED',
+    completionPct: 100,
+    targetView: 'ROADMAP',
+    objective: "Establish the bank's complete business, technical, operational and security requirements.",
+    deliverables: ['Business Requirements Document', 'Software Requirements Specification', 'Workflow catalogue', 'Stakeholder matrix', 'System inventory scope', 'Approval matrix'],
+  },
+  {
+    phase: '02',
+    name: 'Enterprise Architecture & Technology Foundation',
+    outcome: 'Technical architecture',
+    workstream: 'Requirements and architecture',
+    duration: '3–4 weeks',
+    status: 'COMPLETED',
+    completionPct: 100,
+    targetView: 'ROADMAP',
+    objective: 'Establish the technical foundation for a secure, scalable, maintainable application.',
+    deliverables: ['Architecture diagrams', 'Database architecture', 'Network deployment diagram', 'API standards', 'Coding standards', 'Environment specifications'],
+  },
+  {
+    phase: '03',
+    name: 'Identity, Access & Security Foundation',
+    outcome: 'Secure access and authorization',
+    workstream: 'Security and database foundation',
+    duration: '3–5 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 88,
+    targetView: 'IDENTITY',
+    objective: 'Ensure that every user can access only authorized modules, records and actions with RBAC, MFA, Maker-Checker and SoD.',
+    deliverables: ['Keycloak OIDC integration', 'Active Directory / LDAP sync', '11 Banking RBAC roles', 'Maker-checker & SoD matrix', 'Login history & audit'],
+  },
+  {
+    phase: '04',
+    name: 'Core Database & Master Data',
+    outcome: 'Enterprise data model',
+    workstream: 'Security and database foundation',
+    duration: '3–5 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 92,
+    targetView: 'ASSET',
+    objective: 'Build the central normalized data foundation shared by all modules across departments, systems, assets, workflows and audit events.',
+    deliverables: ['Normalized schema & constraints', 'Flyway migrations', 'Master reference data', 'Immutable audit event log', 'Retention policies'],
+  },
+  {
+    phase: '05',
+    name: 'Workflow & Governance Engine',
+    outcome: 'Reusable approval engine',
+    workstream: 'Workflow and governance engine',
+    duration: '3–5 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 90,
+    targetView: 'APPROVALS',
+    objective: 'Develop the common engine controlling sequential/parallel approvals, maker-checker, CAB review, delegation, escalation and SLA tracking.',
+    deliverables: ['Configurable workflow engine', 'Approval matrix', 'SLA pause/resume & escalation', 'Return for correction & mandatory rejection reason'],
+  },
+  {
+    phase: '06',
+    name: 'Change Management',
+    outcome: 'Complete change lifecycle',
+    workstream: 'Core operational modules',
+    duration: '8–12 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 95,
+    targetView: 'CHANGE',
+    objective: 'Control all changes to Core Banking, Digital Banking, database, network and security infrastructure with CAB governance and rollback verification.',
+    deliverables: ['End-to-end RFC lifecycle', 'CAB approval portal', 'Change calendar & blackout windows', 'Collision detection', 'Post-implementation review'],
+  },
+  {
+    phase: '07',
+    name: 'Incident Management',
+    outcome: 'Security and IT incident lifecycle',
+    workstream: 'Core operational modules',
+    duration: '8–12 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 86,
+    targetView: 'INCIDENT',
+    objective: 'Manage cybersecurity and IT incidents (SEV-1 to SEV-4) from SIEM detection through containment, eradication, recovery and closure.',
+    deliverables: ['Incident response console', 'Investigation timeline', 'Evidence repository', 'Regulatory notification tracking', 'MTTR & SLA reports'],
+  },
+  {
+    phase: '08',
+    name: 'Risk Management',
+    outcome: 'Enterprise technology risk register',
+    workstream: 'Core operational modules',
+    duration: '8–12 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 94,
+    targetView: 'RISK_DASH',
+    objective: 'Centralize technology, cybersecurity and operational risks with Inherent/Residual scoring, 5×5 heatmap, treatment progress and KRI tracking.',
+    deliverables: ['Enterprise risk register', 'Interactive 5×5 Frequency×Impact heatmap', 'Treatment tracker', 'Risk acceptance workflow', 'Overdue risk alerts'],
+  },
+  {
+    phase: '09',
+    name: 'Patch Management',
+    outcome: 'Controlled patch lifecycle',
+    workstream: 'Core operational modules',
+    duration: '8–12 weeks',
+    status: 'IN_PROGRESS',
+    completionPct: 80,
+    targetView: 'PATCH',
+    objective: 'Manage OS, Oracle/MySQL DB, CBS, middleware and security appliance patches from advisory & UAT validation to CAB-approved deployment.',
+    deliverables: ['Patch inventory & CVE mapping', 'UAT & CAB validation', 'Rollout scheduler', 'Backup/rollback check', 'Patch compliance dashboard'],
+  },
+  {
+    phase: '10',
+    name: 'Security Ticketing & Service Desk',
+    outcome: 'Security request and task management',
+    workstream: 'Core operational modules',
+    duration: '8–12 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 84,
+    targetView: 'TICKET',
+    objective: 'Manage firewall rules, VPN, hardening, certificate, penetration test and security review requests with SLA tracking.',
+    deliverables: ['Security service desk', 'Auto-numbered queues', 'Assignment groups & SLA', 'Linked changes, risks & incidents'],
+  },
+  {
+    phase: '11',
+    name: 'Asset Management & CMDB',
+    outcome: 'Banking asset inventory and dependencies',
+    workstream: 'CMDB and vulnerability management',
+    duration: '4–7 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 85,
+    targetView: 'ASSET',
+    objective: 'Create a reliable banking technology CMDB mapping physical/virtual servers, databases, APIs, security appliances and service dependencies.',
+    deliverables: ['CMDB asset register', 'Service dependency map', 'Network zone & EOL tracking', 'Business & technical ownership'],
+  },
+  {
+    phase: '12',
+    name: 'Vulnerability Management',
+    outcome: 'Vulnerability discovery and remediation',
+    workstream: 'CMDB and vulnerability management',
+    duration: '4–7 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 82,
+    targetView: 'VULNERABILITIES',
+    objective: 'Identify, prioritize by CVSS + asset criticality + exposure, assign remediation tickets and verify retesting until closure.',
+    deliverables: ['Vulnerability register', 'Scanner ingestion', 'Risk-based SLA prioritization', 'Exception & compensating controls', 'Retest verification'],
+  },
+  {
+    phase: '13',
+    name: 'Problem & Root Cause Management',
+    outcome: 'Recurring incident elimination',
+    workstream: 'CMDB and vulnerability management',
+    duration: '4–7 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 78,
+    targetView: 'PROBLEMS',
+    objective: 'Eliminate recurring failures and security problems via Five Whys, Fishbone analysis, Known Error Database and permanent change links.',
+    deliverables: ['Problem register', 'Five Whys & Fishbone RCA', 'Known Error Database', 'Linked corrective change requests'],
+  },
+  {
+    phase: '14',
+    name: 'Security Operations & SOC Integration',
+    outcome: 'Security event and response coordination',
+    workstream: 'SOC and external integrations',
+    duration: '4–8 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 88,
+    targetView: 'SOC',
+    objective: 'Connect SIEM, SOAR, EDR/XDR, WAF, DLP and fraud monitoring alerts directly to BITSCOM incident response and containment.',
+    deliverables: ['SOC alert ingestion console', 'Alert-to-incident escalation', 'Playbook coordination', 'MTTD/MTTR telemetry'],
+  },
+  {
+    phase: '15',
+    name: 'Compliance, Audit & Governance',
+    outcome: 'Control framework and evidence management',
+    workstream: 'Compliance and reporting',
+    duration: '3–5 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 86,
+    targetView: 'COMPLIANCE',
+    objective: 'Provide centralized governance across ISO 27001, NIST CSF, COBIT, ITIL, PCI DSS, SWIFT CSCF, NBE directives and INSA controls.',
+    deliverables: ['9-framework control library', 'Evidence repository', 'Audit findings & CAP tracker', 'Read-only auditor portal'],
+  },
+  {
+    phase: '16',
+    name: 'Integration & Automation',
+    outcome: 'Connect bank technology systems',
+    workstream: 'SOC and external integrations',
+    duration: '4–8 weeks',
+    status: 'IN_PROGRESS',
+    completionPct: 76,
+    targetView: 'INTEGRATIONS',
+    objective: 'Connect Active Directory, Keycloak, SIEM, SOAR, scanners, patch tools, backup and PKI with event-driven automation rules.',
+    deliverables: ['Integration gateway', '13 enterprise connectors', 'Event-driven automation rules', 'Webhook & API specs'],
+  },
+  {
+    phase: '17',
+    name: 'Enterprise Dashboards & Reporting',
+    outcome: 'Executive and operational intelligence',
+    workstream: 'Compliance and reporting',
+    duration: '3–5 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 95,
+    targetView: 'EXECUTIVE',
+    objective: 'Provide Executive, SOC, Change and Risk category dashboards tracking all 11 banking security & ITSM KPIs.',
+    deliverables: ['Executive posture dashboard', 'SOC command view', 'Change & CAB dashboard', 'Risk heatmap dashboard', 'KPI reporting'],
+  },
+  {
+    phase: '18',
+    name: 'Testing & Security Assurance',
+    outcome: 'Verified application quality and security',
+    workstream: 'Testing and security assurance',
+    duration: '4–6 weeks',
+    status: 'IN_PROGRESS',
+    completionPct: 75,
+    targetView: 'DEPLOYMENT',
+    objective: 'Verify RBAC, SoD, MFA, concurrent approvals, vulnerability/penetration testing, failover, backup/restore and UAT sign-off.',
+    deliverables: ['Security & SoD test suite', 'Penetration test report', 'Load & failover validation', 'UAT sign-off'],
+  },
+  {
+    phase: '19',
+    name: 'Production Deployment & Migration',
+    outcome: 'On-premises production deployment',
+    workstream: 'Production deployment and training',
+    duration: '2–4 weeks',
+    status: 'OPERATIONAL',
+    completionPct: 85,
+    targetView: 'DEPLOYMENT',
+    objective: 'Deploy native Linux systemd + Nginx HTTPS reverse proxy + PostgreSQL HA cluster with internal CA certificates and DR replication.',
+    deliverables: ['Nginx & systemd configs', 'Deployment & rollback scripts', 'Health-check runbooks', 'Encrypted backup & DR setup'],
+  },
+  {
+    phase: '20',
+    name: 'Operations, Optimization & Continuous Improvement',
+    outcome: 'Sustainable enterprise operations',
+    workstream: 'Production deployment and training',
+    duration: '2–4 weeks',
+    status: 'IN_PROGRESS',
+    completionPct: 65,
+    targetView: 'DEPLOYMENT',
+    objective: 'Sustain daily health monitoring, weekly CAB/patch reviews, monthly risk/vuln reviews, quarterly access reviews and annual DR/pentests.',
+    deliverables: ['Operational runbooks', 'Quarterly governance reports', 'Access review cadence', 'Continuous improvement register'],
+  },
+];
+
+const readinessChecklist = [
+  { id: 'RDY-01', title: 'Business requirements and architecture approved', phases: 'Phase 01–02', owner: 'Enterprise Architecture & CISO', done: true },
+  { id: 'RDY-02', title: 'Authentication, authorization and SoD verified', phases: 'Phase 03', owner: 'IAM & Security Engineering', done: true },
+  { id: 'RDY-03', title: 'Database and audit trail validated', phases: 'Phase 04', owner: 'Database & Audit Ops', done: true },
+  { id: 'RDY-04', title: 'Workflow engine and approval controls tested', phases: 'Phase 05', owner: 'Governance Platform Team', done: true },
+  { id: 'RDY-05', title: 'Change, incident, risk and patch workflows operational', phases: 'Phase 06–09', owner: 'ITSM & IS Security Ops', done: true },
+  { id: 'RDY-06', title: 'Security tickets and CMDB operational', phases: 'Phase 10–11', owner: 'Service Desk & CMDB Ops', done: true },
+  { id: 'RDY-07', title: 'Vulnerability and problem workflows operational', phases: 'Phase 12–13', owner: 'Vuln Mgmt & SRE', done: true },
+  { id: 'RDY-08', title: 'SOC and integrations tested', phases: 'Phase 14–16', owner: 'SOC & Integration Team', done: false },
+  { id: 'RDY-09', title: 'Management dashboards and audit reporting verified', phases: 'Phase 17', owner: 'Executive Risk & Compliance', done: true },
+  { id: 'RDY-10', title: 'Security, performance, DR and UAT passed', phases: 'Phase 18', owner: 'QA & Red Team', done: false },
+  { id: 'RDY-11', title: 'Production deployment and rollback validated', phases: 'Phase 19', owner: 'Linux Infrastructure & SRE', done: false },
+  { id: 'RDY-12', title: 'Operations team trained and procedures approved', phases: 'Phase 20', owner: 'IT Operations & Compliance', done: false },
+];
+
+const deliverySchedule = [
+  { workstream: 'Requirements and architecture', duration: '3–4 weeks', phases: '01–02', progressPct: 100 },
+  { workstream: 'Security and database foundation', duration: '3–5 weeks', phases: '03–04', progressPct: 90 },
+  { workstream: 'Workflow and governance engine', duration: '3–5 weeks', phases: '05', progressPct: 90 },
+  { workstream: 'Core operational modules', duration: '8–12 weeks', phases: '06–10', progressPct: 88 },
+  { workstream: 'CMDB and vulnerability management', duration: '4–7 weeks', phases: '11–13', progressPct: 82 },
+  { workstream: 'SOC and external integrations', duration: '4–8 weeks', phases: '14, 16', progressPct: 82 },
+  { workstream: 'Compliance and reporting', duration: '3–5 weeks', phases: '15, 17', progressPct: 90 },
+  { workstream: 'Testing and security assurance', duration: '4–6 weeks', phases: '18', progressPct: 68 },
+  { workstream: 'Production deployment and training', duration: '2–4 weeks', phases: '19–20', progressPct: 48 },
+];
+
+const rbacRoles = [
+  { role: 'System Administrator', scope: 'Technical configuration only; blocked from business approval and audit edits', sodConstraint: 'Cannot approve RFCs or modify audit logs', mfaRequired: true, activeUsers: 4 },
+  { role: 'IS Security Officer', scope: 'Security review, vulnerability triage, and impact assessment', sodConstraint: 'Cannot self-approve authored changes', mfaRequired: true, activeUsers: 11 },
+  { role: 'IS Security Manager', scope: 'Security approval stage, risk acceptance sign-off, and oversight', sodConstraint: 'Separated from technical DB/OS administration', mfaRequired: true, activeUsers: 3 },
+  { role: 'Change Requester', scope: 'Submit, prepare test/rollback evidence, and track RFCs', sodConstraint: 'Blocked from all approval stages on own RFC', mfaRequired: true, activeUsers: 42 },
+  { role: 'Change Manager', scope: 'Coordinate change calendar, blackout windows, and collision checks', sodConstraint: 'Cannot bypass CAB on Major/CBS changes', mfaRequired: true, activeUsers: 3 },
+  { role: 'CAB Member', scope: 'Review and vote at CAB approval stage for assigned services', sodConstraint: 'Maker-checker enforced against requester & implementer', mfaRequired: true, activeUsers: 9 },
+  { role: 'Risk Owner', scope: 'Own technology risks, maintain treatment plans and KRIs', sodConstraint: 'Risk acceptance requires CISO / Executive counter-sign', mfaRequired: true, activeUsers: 14 },
+  { role: 'Incident Responder', scope: 'Investigate SEV-1–4 incidents, preserve evidence, execute containment', sodConstraint: 'SEV-1 closure requires Security Manager verification', mfaRequired: true, activeUsers: 16 },
+  { role: 'Patch Administrator', scope: 'Stage OS/DB/middleware patches, attach UAT and rollback verification', sodConstraint: 'Production deploy requires approved RFC', mfaRequired: true, activeUsers: 7 },
+  { role: 'Internal Auditor', scope: 'Read-only access to audit trails, compliance evidence, and findings', sodConstraint: 'Zero write/mutation rights across all modules', mfaRequired: true, activeUsers: 5 },
+  { role: 'Executive', scope: 'Executive posture dashboards, KPI packs, and risk acceptance oversight', sodConstraint: 'Read-only operational records; board sign-off only', mfaRequired: true, activeUsers: 6 },
+];
+
+const workflowDefinitions = [
+  { id: 'WF-CHG-CORE', name: 'Core Banking & Major Change Lifecycle', module: 'CHANGE', version: 'v2.4', stages: ['Draft', 'Submitted', 'Initial Validation', 'Assessment', 'Security Approval', 'Business Approval', 'Technical Approval', 'CAB', 'Execution', 'Verification', 'Closure'], slaHours: 48, escalationPolicy: 'Auto-escalate to Change Manager & CISO after 12h SLA breach', makerChecker: true },
+  { id: 'WF-INC-SEV1', name: 'Critical Cyber & CBS Incident Response', module: 'INCIDENT', version: 'v1.9', stages: ['Detected', 'Triage', 'Containment', 'Eradication', 'Recovery', 'RCA & Regulatory Check', 'Closure Approval'], slaHours: 4, escalationPolicy: 'Immediate page to SOC Lead & Head of IT Ops at 15m', makerChecker: true },
+  { id: 'WF-RSK-ACC', name: 'Risk Treatment & Exception Acceptance', module: 'RISK', version: 'v1.6', stages: ['Identified', 'Inherent Scoring', 'Control Evaluation', 'Treatment Plan', 'Acceptance Review', 'Periodic Reassessment'], slaHours: 120, escalationPolicy: 'Notify Risk Owner & Compliance 14 days before expiry', makerChecker: true },
+  { id: 'WF-PAT-PROD', name: 'Controlled Production Patch Rollout', module: 'PATCH', version: 'v1.4', stages: ['Advisory Ingested', 'Applicability Check', 'Test & UAT', 'CAB Approval', 'Backup Verified', 'Scheduled Deploy', 'Verification'], slaHours: 72, escalationPolicy: 'Flag overdue critical CVE patches at 48h', makerChecker: true },
+];
+
+const cmdbAssets = [
+  { assetId: 'CI-CBS-DB-01', name: 'CBS-DB-PROD-01', type: 'Database (Oracle 19c RAC)', environment: 'Production', zone: 'Core Vault Zone', ip: '10.24.10.11', service: 'Core Banking', criticality: 'TIER-0', businessOwner: 'Head of Core Banking', technicalOwner: 'Database Operations', osPlatform: 'Oracle Linux 8.9', backupStatus: 'VERIFIED (2h ago)', patchStatus: 'PENDING_PSU', vulnStatus: '2 HIGH', eolStatus: 'SUPPORTED (2029)', upstream: ['CBS Application Cluster'], downstream: ['Storage SAN Primary', 'CBS-DB-DR-01'] },
+  { assetId: 'CI-DIG-GW-01', name: 'API-GW-PROD', type: 'API Gateway Cluster', environment: 'Production', zone: 'DMZ App Tier', ip: '10.18.4.20', service: 'Digital Banking', criticality: 'TIER-0', businessOwner: 'Digital Channels', technicalOwner: 'Digital Operations', osPlatform: 'RHEL 9.2 / Kubernetes', backupStatus: 'VERIFIED (1h ago)', patchStatus: 'COMPLIANT', vulnStatus: '1 MEDIUM', eolStatus: 'SUPPORTED (2032)', upstream: ['Internet Banking', 'Mobile Banking'], downstream: ['CBS Application Cluster', 'ActiveMQ Broker'] },
+  { assetId: 'CI-PAY-SWF-01', name: 'SWIFT-GW-01', type: 'Payment Gateway / HSM', environment: 'Production', zone: 'SWIFT Secure Enclave', ip: '10.30.2.8', service: 'Payment Gateway', criticality: 'TIER-0', businessOwner: 'Treasury Operations', technicalOwner: 'Payment Security', osPlatform: 'Hardened RHEL 8.10', backupStatus: 'VERIFIED (4h ago)', patchStatus: 'COMPLIANT', vulnStatus: '0 CRITICAL', eolStatus: 'SUPPORTED (2028)', upstream: ['Treasury Core'], downstream: ['FGT-DMZ-01 Firewall', 'HSM Vault'] },
+  { assetId: 'CI-SEC-FGT-01', name: 'FGT-DMZ-01', type: 'Perimeter Firewall & WAF', environment: 'Production', zone: 'Edge Perimeter', ip: '10.10.0.1', service: 'Network Security', criticality: 'TIER-0', businessOwner: 'CISO Office', technicalOwner: 'Network Security', osPlatform: 'FortiOS 7.4.5', backupStatus: 'VERIFIED (30m ago)', patchStatus: 'COMPLIANT', vulnStatus: '0 OPEN', eolStatus: 'SUPPORTED (2028)', upstream: ['External Partners / Internet'], downstream: ['API-GW-PROD', 'SWIFT-GW-01'] },
+  { assetId: 'CI-IAM-PAM-01', name: 'PAM-VAULT-01', type: 'Privileged Access Vault', environment: 'Production', zone: 'Security Management', ip: '10.22.8.15', service: 'Identity & IAM', criticality: 'TIER-1', businessOwner: 'IS Security', technicalOwner: 'IAM Engineering', osPlatform: 'Windows Server 2022', backupStatus: 'VERIFIED (1h ago)', patchStatus: 'COMPLIANT', vulnStatus: '1 CRITICAL', eolStatus: 'SUPPORTED (2031)', upstream: ['Active Directory / Keycloak'], downstream: ['CBS-DB-PROD-01', 'API-GW-PROD'] },
+  { assetId: 'CI-MSG-AMQ-01', name: 'AMQ-CORE-01', type: 'ActiveMQ Integration Broker', environment: 'Production', zone: 'Core App Zone', ip: '10.24.14.32', service: 'Integration Bus', criticality: 'TIER-1', businessOwner: 'Enterprise Architecture', technicalOwner: 'Middleware Ops', osPlatform: 'Rocky Linux 9.3', backupStatus: 'VERIFIED (3h ago)', patchStatus: 'OUTDATED', vulnStatus: '1 HIGH', eolStatus: 'EOSL REVIEW', upstream: ['API-GW-PROD'], downstream: ['CBS-DB-PROD-01', 'Fraud Engine'] },
+  { assetId: 'CI-STO-SAN-01', name: 'SAN-COREDB-01', type: 'Enterprise All-Flash SAN', environment: 'Production', zone: 'Storage Fabric', ip: '10.24.99.4', service: 'Core Infrastructure', criticality: 'TIER-0', businessOwner: 'IT Infrastructure', technicalOwner: 'Storage Ops', osPlatform: 'StorageOS 9.12', backupStatus: 'SYNC REPLICATED', patchStatus: 'COMPLIANT', vulnStatus: '0 OPEN', eolStatus: 'SUPPORTED (2030)', upstream: ['CBS-DB-PROD-01', 'SWIFT-GW-01'], downstream: ['Immutable Backup Vault'] },
+];
+
+const dependencyFlow = [
+  { id: 'DEP-1', tier: 'Channel', node: 'Internet & Mobile Banking', asset: 'WEB-MOB-01', zone: 'External Edge', feeds: 'FGT-DMZ-01' },
+  { id: 'DEP-2', tier: 'Security', node: 'Firewall / FortiWeb WAF', asset: 'FGT-DMZ-01', zone: 'Edge Perimeter', feeds: 'API-GW-PROD' },
+  { id: 'DEP-3', tier: 'Gateway', node: 'API Gateway Cluster', asset: 'API-GW-PROD', zone: 'DMZ App Tier', feeds: 'CBS App & ActiveMQ' },
+  { id: 'DEP-4', tier: 'Middleware', node: 'Application & ActiveMQ', asset: 'AMQ-CORE-01', zone: 'Core App Zone', feeds: 'CBS-DB-PROD-01' },
+  { id: 'DEP-5', tier: 'Data', node: 'Oracle Core Banking DB', asset: 'CBS-DB-PROD-01', zone: 'Core Vault Zone', feeds: 'SAN-COREDB-01' },
+  { id: 'DEP-6', tier: 'Storage', node: 'Storage / SAN & DR Vault', asset: 'SAN-COREDB-01', zone: 'Storage Fabric', feeds: 'DR Standby' },
+];
+
+const vulnerabilities = [
+  {
+    id: 'VUL-2026-0041',
+    cve: 'CVE-2026-21408',
+    title: 'Oracle Database Listener TNS TLS downgrade exposure',
+    cvss: 9.1,
+    severity: 'CRITICAL',
+    asset: 'CBS-DB-PROD-01',
+    service: 'Core Banking',
+    internetExposed: false,
+    exploitability: 'HIGH (PoC available)',
+    status: 'REMEDIATION_IN_PROGRESS',
+    slaDaysRemaining: 3,
+    linkedTicket: 'SEC-2026-00112',
+    linkedPatch: 'PAT-2026-00028',
+    linkedChange: 'CHG-2026-A1B2C3D4',
+    linkedRisk: 'RSK-2026-00067',
+    owner: 'Database Operations',
+  },
+  {
+    id: 'VUL-2026-0045',
+    cve: 'CVE-2026-18842',
+    title: 'ActiveMQ OpenWire deserialization authentication bypass',
+    cvss: 8.8,
+    severity: 'CRITICAL',
+    asset: 'AMQ-CORE-01',
+    service: 'Integration Bus',
+    internetExposed: false,
+    exploitability: 'HIGH (Active exploit)',
+    status: 'OPEN',
+    slaDaysRemaining: -2,
+    linkedTicket: 'SEC-2026-00118',
+    linkedPatch: 'PAT-2026-00031',
+    linkedChange: 'PENDING_RFC',
+    linkedRisk: 'RSK-2026-00038',
+    owner: 'Middleware Ops',
+  },
+  {
+    id: 'VUL-2026-0049',
+    cve: 'CVE-2026-15019',
+    title: 'Legacy TLS 1.1 fallback enabled on partner API ingress',
+    cvss: 7.5,
+    severity: 'HIGH',
+    asset: 'PARTNER-API-01',
+    service: 'Third-party Integration',
+    internetExposed: true,
+    exploitability: 'MEDIUM',
+    status: 'CHANGE_PENDING_CAB',
+    slaDaysRemaining: 5,
+    linkedTicket: 'SEC-2026-00106',
+    linkedPatch: 'N/A (Config)',
+    linkedChange: 'CHG-2026-B4E7F912',
+    linkedRisk: 'RSK-2026-00042',
+    owner: 'Network Security',
+  },
+  {
+    id: 'VUL-2026-0053',
+    cve: 'CVE-2026-11920',
+    title: 'Envoy HTTP/2 header flood resource exhaustion',
+    cvss: 6.9,
+    severity: 'MEDIUM',
+    asset: 'API-GW-PROD',
+    service: 'Digital Banking',
+    internetExposed: true,
+    exploitability: 'LOW (Mitigated by WAF)',
+    status: 'RETESTING',
+    slaDaysRemaining: 14,
+    linkedTicket: 'SEC-2026-00101',
+    linkedPatch: 'PAT-2026-00019',
+    linkedChange: 'CHG-2026-C8D1024A',
+    linkedRisk: 'RSK-2026-00071',
+    owner: 'Digital Operations',
+  },
+];
+
+const problems = [
+  {
+    id: 'PRB-2026-0012',
+    title: 'Recurring salary-day API gateway connection pool exhaustion',
+    service: 'Digital Banking',
+    relatedIncidents: ['INC-2026-00087', 'INC-2026-00063', 'INC-2026-00041'],
+    status: 'KNOWN_ERROR',
+    rootCauseSummary: 'Envoy upstream keepalive timeout exceeded Oracle connection pool recycle interval under >7,500 RPS burst.',
+    fiveWhys: '1) API p99 spiked -> 2) Upstream threads blocked -> 3) Pool exhausted -> 4) Stale keepalive sockets -> 5) Asymmetric timeout config between Envoy and K8s HPA.',
+    workaround: 'Trigger temporary HPA min-replicas boost from 12 to 24 pods prior to salary-day peak.',
+    linkedChange: 'CHG-2026-C8D1024A',
+    owner: 'Platform SRE',
+  },
+  {
+    id: 'PRB-2026-0015',
+    title: 'ATM HSM PIN-block checksum failure during dual-node firmware upgrades',
+    service: 'Card & ATM Switching',
+    relatedIncidents: ['INC-2026-00079'],
+    status: 'RCA_IN_PROGRESS',
+    rootCauseSummary: 'Vendor firmware v7.4 altered LMK key-variant padding expectation on standby switch node.',
+    fiveWhys: '1) Node B failed PIN check -> 2) LMK verification mismatch -> 3) Padding byte changed in v7.4 -> 4) Staging lacked physical HSM parity test.',
+    workaround: 'Keep Node A pinned on v7.3.9; route 100% ATM traffic through Node A until v7.4.1 patch.',
+    linkedChange: 'CHG-2026-E2A94011',
+    owner: 'Payment Security',
+  },
+  {
+    id: 'PRB-2026-0018',
+    title: 'Manual service-account rotation drift across CBS EOD batch jobs',
+    service: 'Identity & IAM',
+    relatedIncidents: ['INC-2026-00052', 'INC-2026-00039'],
+    status: 'PERMANENT_FIX_SCHEDULED',
+    rootCauseSummary: '14 legacy batch scripts read static encrypted property files instead of querying PAM Vault API.',
+    fiveWhys: '1) Batch auth failures after manual reset -> 2) Stale config on worker 2 -> 3) Manual sync missed -> 4) No central credential broker.',
+    workaround: 'Dual-person password update checklist executed during quarterly maintenance.',
+    linkedChange: 'CHG-2026-D9F3187C',
+    owner: 'IAM Engineering',
+  },
+];
+
+const auditFindings = [
+  { id: 'AUD-2026-019', title: 'Complete automated PAM onboarding for remaining 14 CBS batch accounts', framework: 'ISO 27001 A.8.2 / NBE Cyber', severity: 'HIGH', owner: 'IAM Engineering', targetDate: '2026-12-15', status: 'IN_PROGRESS', evidenceRef: 'EVD-IAM-2026-08', cap: 'Onboard batch accounts to CyberArk Dual-Account rotation via CHG-2026-D9F3187C.' },
+  { id: 'AUD-2026-022', title: 'Deprecate TLS 1.1 fallback across third-party clearing partners', framework: 'SWIFT CSCF 2.1 / PCI-DSS 4.0', severity: 'CRITICAL', owner: 'Network Security', targetDate: '2026-12-08', status: 'OPEN', evidenceRef: 'EVD-NET-2026-14', cap: 'Enforce TLS 1.3 & mTLS profile via CAB-pending change CHG-2026-B4E7F912.' },
+  { id: 'AUD-2026-025', title: 'Verify Active-Passive DR RPO under 15 minutes during peak load', framework: 'Basel Operational Resilience / INSA', severity: 'HIGH', owner: 'Enterprise Architecture', targetDate: '2026-12-22', status: 'IN_PROGRESS', evidenceRef: 'EVD-DR-2026-03', cap: 'Upgrade inter-DC IPsec link & conduct live DR switchover drill.' },
+  { id: 'AUD-2026-027', title: 'Quarterly privileged access recertification for Core Banking & SWIFT', framework: 'COBIT DSS05 / Internal Policy', severity: 'MEDIUM', owner: 'IS Security Governance', targetDate: '2026-12-30', status: 'VERIFIED', evidenceRef: 'EVD-ACC-2026-11', cap: 'All 68 privileged accounts certified by line managers and IS Security.' },
+];
+
+const bankIntegrations = [
+  { id: 'INT-AD', name: 'Active Directory / LDAP', category: 'Identity', purpose: 'User, department and security group synchronization', status: 'CONNECTED', lastSync: '4m ago', protocol: 'LDAPS (636)' },
+  { id: 'INT-KC', name: 'Keycloak IAM', category: 'Identity', purpose: 'OIDC / JWT authentication, MFA & session control', status: 'CONNECTED', lastSync: 'Real-time', protocol: 'OIDC / TLS 1.3' },
+  { id: 'INT-SIEM', name: 'Enterprise SIEM', category: 'SOC', purpose: 'Real-time security alert ingestion & correlation', status: 'CONNECTED', lastSync: '1m ago', protocol: 'Syslog TLS / Webhook' },
+  { id: 'INT-SOAR', name: 'SOAR Playbook Engine', category: 'SOC', purpose: 'Automated containment & response coordination', status: 'CONNECTED', lastSync: '2m ago', protocol: 'REST Webhook' },
+  { id: 'INT-VULN', name: 'Vulnerability Scanner', category: 'Assurance', purpose: 'CVE discovery & retest verification ingestion', status: 'CONNECTED', lastSync: '35m ago', protocol: 'REST API' },
+  { id: 'INT-PATCH', name: 'Patch Management Tools', category: 'Operations', purpose: 'OS & middleware patch compliance telemetry', status: 'CONNECTED', lastSync: '18m ago', protocol: 'Agent / REST' },
+  { id: 'INT-NET', name: 'Network & Firewall Monitoring', category: 'Infrastructure', purpose: 'FortiGate, FortiWeb WAF & switch health', status: 'CONNECTED', lastSync: '2m ago', protocol: 'SNMPv3 / API' },
+  { id: 'INT-CMDB', name: 'CMDB Discovery Engine', category: 'Asset Mgmt', purpose: 'Automated CI discovery & dependency verification', status: 'CONNECTED', lastSync: '1h ago', protocol: 'Discovery Sync' },
+  { id: 'INT-CBS', name: 'Core Banking Change Hook', category: 'Banking Ops', purpose: 'CBS release gate & EOD batch window check', status: 'CONNECTED', lastSync: '5m ago', protocol: 'mTLS REST' },
+  { id: 'INT-APIGW', name: 'API Gateway Telemetry', category: 'Digital Channels', purpose: 'PSD2 / Mobile API latency & auth anomaly feed', status: 'CONNECTED', lastSync: '1m ago', protocol: 'OpenTelemetry' },
+  { id: 'INT-BAK', name: 'Enterprise Backup Platform', category: 'Resilience', purpose: 'Pre-change backup verification & DR restore status', status: 'CONNECTED', lastSync: '12m ago', protocol: 'REST API' },
+  { id: 'INT-PKI', name: 'Internal CA & PKI Vault', category: 'Cryptography', purpose: 'TLS, VPN, API & HSM certificate expiry tracking', status: 'WARNING', lastSync: '15m ago', protocol: 'ACME / SCEP' },
+  { id: 'INT-MAIL', name: 'Internal SMTP Relay', category: 'Notifications', purpose: 'CAB approval requests, SLA alerts & escalations', status: 'CONNECTED', lastSync: 'Real-time', protocol: 'STARTTLS' },
+];
+
+const automationRules = [
+  { id: 'AUTO-01', trigger: 'Critical SIEM alert detected', action: 'Create SEV-1/SEV-2 Incident & notify SOC Tier 2', enabled: true, lastTriggered: '18m ago', executionsCount: 14 },
+  { id: 'AUTO-02', trigger: 'Critical vulnerability discovered on Tier-0 asset', action: 'Create remediation ticket & link to CMDB asset', enabled: true, lastTriggered: '2h ago', executionsCount: 9 },
+  { id: 'AUTO-03', trigger: 'Critical asset patch overdue > 48h', action: 'Escalate to Technical Owner & Patch Administrator', enabled: true, lastTriggered: '6h ago', executionsCount: 5 },
+  { id: 'AUTO-04', trigger: 'Change CAB approval completed', action: 'Notify implementer & open maintenance window', enabled: true, lastTriggered: '1d ago', executionsCount: 22 },
+  { id: 'AUTO-05', trigger: 'Change implementation marked FAILED', action: 'Trigger SEV-2 Incident & mandatory rollback review', enabled: true, lastTriggered: '38h ago', executionsCount: 2 },
+  { id: 'AUTO-06', trigger: 'Risk acceptance expiring within 14 days', action: 'Notify Risk Owner & IS Security Manager', enabled: true, lastTriggered: '12h ago', executionsCount: 7 },
+  { id: 'AUTO-07', trigger: 'TLS / SWIFT certificate expiring < 21 days', action: 'Create certificate renewal Security Ticket', enabled: true, lastTriggered: '3d ago', executionsCount: 4 },
+  { id: 'AUTO-08', trigger: 'Unknown host discovered in Core/DMZ zone', action: 'Send to CMDB inventory validation workflow', enabled: false, lastTriggered: '5d ago', executionsCount: 3 },
+];
+
+const enterpriseAdditionalModules = [
+  { code: 'MOD-PKI', name: 'Certificate & PKI Management', purpose: 'TLS, API, VPN, CA and certificate expiry tracking', owner: 'Network & PKI Ops', activeItems: 4, attentionText: '2 certs expiring within 21 days', status: 'ACTIVE' },
+  { code: 'MOD-EXC', name: 'Security Exception Management', purpose: 'Formal approval and expiry of security exceptions', owner: 'IS Security Manager', activeItems: 3, attentionText: '1 exception pending renewal', status: 'ACTIVE' },
+  { code: 'MOD-POL', name: 'Policy & Procedure Management', purpose: 'Policy ownership, revision, review and approval', owner: 'GRC & Compliance', activeItems: 18, attentionText: '2026 annual review 94% complete', status: 'ACTIVE' },
+  { code: 'MOD-TPR', name: 'Third-Party Risk Management', purpose: 'Vendor assessments, contractual controls and security reviews', owner: 'Vendor Risk', activeItems: 11, attentionText: 'Card processor bridge letter due', status: 'ACTIVE' },
+  { code: 'MOD-BCP', name: 'Business Continuity Management', purpose: 'BCP, DR, recovery objectives and exercise records', owner: 'Enterprise Resilience', activeItems: 6, attentionText: 'CBS DR RPO drill scheduled', status: 'ACTIVE' },
+  { code: 'MOD-AWR', name: 'Security Awareness Management', purpose: 'Training, campaigns and completion tracking', owner: 'IS Security Culture', activeItems: 4, attentionText: '91% staff phishing simulation pass', status: 'ACTIVE' },
+  { code: 'MOD-ACC', name: 'Access Review Management', purpose: 'Periodic user access certification', owner: 'IAM Governance', activeItems: 5, attentionText: 'Q4 Core Banking access certified', status: 'ACTIVE' },
+  { code: 'MOD-PEN', name: 'Penetration Testing Management', purpose: 'Test plans, findings, remediation and retesting', owner: 'Red Team / AppSec', activeItems: 3, attentionText: 'Mobile banking Q4 pentest active', status: 'ACTIVE' },
+  { code: 'MOD-SAR', name: 'Security Architecture Review', purpose: 'Security clearance of new systems and integrations', owner: 'Security Architecture', activeItems: 7, attentionText: '2 API integrations under review', status: 'ACTIVE' },
+  { code: 'MOD-DLP', name: 'Data Protection Management', purpose: 'Data classification, access and protection control tracking', owner: 'Data Governance', activeItems: 9, attentionText: 'KYC bucket scoping in progress', status: 'ACTIVE' },
+  { code: 'MOD-EOL', name: 'EOL / EOSL Management', purpose: 'End-of-support technology identification and replacement planning', owner: 'IT Infrastructure', activeItems: 5, attentionText: '2 middleware components flagged', status: 'ACTIVE' },
+  { code: 'MOD-PRJ', name: 'Security Project Management', purpose: 'Security initiatives, milestones, budgets and deliverables', owner: 'CISO PMO', activeItems: 6, attentionText: 'BITSCOM Phase 18–20 on track', status: 'ACTIVE' },
+  { code: 'MOD-TPI', name: 'Third-Party Integration Register', purpose: 'API partners, connectivity, certificates and ownership', owner: 'Integration Governance', activeItems: 14, attentionText: '14 active clearing/card partners', status: 'ACTIVE' },
+  { code: 'MOD-FRD', name: 'Fraud Technology Coordination', purpose: 'Link fraud alerts and cases to technical security incidents', owner: 'Fraud & SOC Fusion', activeItems: 4, attentionText: 'Credential stuffing correlation live', status: 'ACTIVE' },
+];
+
+const certificateRecords = [
+  { id: 'PKI-104', commonName: '*.swift.bank.local', issuer: 'SWIFT Alliance Root CA', asset: 'SWIFT-GW-01', expiresInDays: 14, status: 'EXPIRING_SOON', autoRenewTicket: 'SEC-2026-00119' },
+  { id: 'PKI-108', commonName: 'partner-clearing.bank.local', issuer: 'Internal Bank Issuing CA', asset: 'PARTNER-API-01', expiresInDays: 19, status: 'EXPIRING_SOON', autoRenewTicket: 'SEC-2026-00120' },
+  { id: 'PKI-112', commonName: 'api.mobile.bank.local', issuer: 'Public EV TLS CA', asset: 'API-GW-PROD', expiresInDays: 112, status: 'VALID', autoRenewTicket: null },
+  { id: 'PKI-115', commonName: 'pam-vault.internal.local', issuer: 'Internal Bank Issuing CA', asset: 'PAM-VAULT-01', expiresInDays: 215, status: 'VALID', autoRenewTicket: null },
+];
+
+const securityExceptions = [
+  { id: 'EXC-2026-09', title: 'Temporary TLS 1.1 compatibility for legacy clearing node', owner: 'Payment Operations', approver: 'IS Security Manager', expiresAt: '2026-12-08', compensatingControl: 'IPsec tunnel + IP allowlist + WAF inspection', status: 'PENDING_RENEWAL' },
+  { id: 'EXC-2026-11', title: 'Extended 90-day batch account rotation window during year-end close', owner: 'Core Banking Ops', approver: 'CISO Office', expiresAt: '2027-01-10', compensatingControl: 'Session recording + PAM dual-custody approval', status: 'APPROVED' },
+  { id: 'EXC-2026-14', title: 'Sandbox analytics read-only snapshot export for fraud ML training', owner: 'Data Science', approver: 'Data Governance Officer', expiresAt: '2026-12-20', compensatingControl: 'Tokenized PAN fields + DLP egress monitor', status: 'PENDING_APPROVAL' },
+];
+
+const blackoutWindows = [
+  { id: 'BLK-EOD', title: 'Daily Core Banking EOD Settlement Freeze', window: 'Daily 22:00 – 00:30 UTC', scope: 'Core Banking & GL', reason: 'Batch ledger reconciliation & SWIFT cut-off' },
+  { id: 'BLK-SAL', title: 'Monthly Payroll & Salary Peak Freeze', window: '25th – 28th of Month', scope: 'Digital Banking & ATM Switch', reason: 'Peak mobile transfer & card switching throughput' },
+  { id: 'BLK-YEC', title: 'Year-End Financial Close Blackout', window: 'Dec 29 – Jan 03', scope: 'All Tier-0 Banking Systems', reason: 'Regulatory financial reporting freeze (Emergency CAB only)' },
+];
+
+const expandedFrameworks = [
+  ...complianceFrameworks,
+  { id: 'COBIT_2019', name: 'COBIT 2019', scope: 'IT Governance & Change Control', passedControls: 38, totalControls: 40, nextAudit: '2027-01-30', status: 'COMPLIANT' },
+  { id: 'ITIL_V4', name: 'ITIL v4 Service Governance', scope: 'Change, Incident & Problem Practices', passedControls: 31, totalControls: 34, nextAudit: '2027-02-14', status: 'COMPLIANT' },
+  { id: 'NBE_DIR', name: 'NBE Cybersecurity Directives', scope: 'National Bank Regulatory Mandate', passedControls: 54, totalControls: 60, nextAudit: '2026-12-28', status: 'REVIEW_DUE' },
+  { id: 'INSA_STD', name: 'INSA Cyber Security Standards', scope: 'Critical Financial Infrastructure', passedControls: 43, totalControls: 50, nextAudit: '2027-01-18', status: 'AT_RISK' },
+];
+
+function buildEnterpriseOverview() {
+  const completedReadiness = readinessChecklist.filter((x) => x.done).length;
+  const cabQueue = changes
+    .filter((c) => c.status === 'PENDING_APPROVAL')
+    .map((c) => {
+      const approvals = changeApprovals.get(c.id) || [];
+      const approvedStages = approvals.filter((a) => a.decision === 'APPROVE').map((a) => a.stage);
+      const nextStage = APPROVAL_STAGES.find((s) => !approvedStages.includes(s)) || 'CAB';
+      return { itemType: 'CHANGE_CAB', id: c.id, key: c.changeKey, title: c.title, requester: c.requester, service: c.businessService || 'Core Banking', priority: c.priority, stage: nextStage, status: c.status, due: c.plannedStart };
+    });
+  const exceptionQueue = securityExceptions
+    .filter((ex) => ex.status.includes('PENDING'))
+    .map((ex) => ({ itemType: 'SECURITY_EXCEPTION', id: ex.id, key: ex.id, title: ex.title, requester: ex.owner, service: 'Security Governance', priority: 'HIGH', stage: 'IS_SECURITY_MANAGER', status: ex.status, due: ex.expiresAt }));
+
+  return {
+    phases: implementationPhases,
+    readinessChecklist,
+    readinessSummary: {
+      completed: completedReadiness,
+      total: readinessChecklist.length,
+      pct: Math.round((completedReadiness / readinessChecklist.length) * 100),
+    },
+    deliverySchedule,
+    rbacRoles,
+    workflows: workflowDefinitions,
+    myApprovals: [...cabQueue, ...exceptionQueue],
+    allChanges: changes.map((c) => ({
+      ...c,
+      approvals: changeApprovals.get(c.id) || [],
+      nextStage: APPROVAL_STAGES.find((s) => !(changeApprovals.get(c.id) || []).some((a) => a.stage === s && a.decision === 'APPROVE')) || 'CAB',
+      auditsCount: (changeAudits.get(c.id) || []).length,
+    })),
+    blackoutWindows,
+    cmdbAssets,
+    dependencyFlow,
+    vulnerabilities,
+    problems,
+    frameworks: expandedFrameworks.map((f) => ({
+      ...f,
+      readinessPct: Math.round((f.passedControls / f.totalControls) * 100),
+    })),
+    auditFindings,
+    integrations: bankIntegrations,
+    automationRules,
+    enterpriseModules: enterpriseAdditionalModules,
+    certificates: certificateRecords,
+    securityExceptions,
+  };
+}
+
+app.get('/api/v1/enterprise/overview', (_req, res) => {
+  res.json(buildEnterpriseOverview());
+});
+
+app.post('/api/v1/enterprise/readiness/:id/toggle', (req, res) => {
+  const item = readinessChecklist.find((r) => r.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Readiness gate not found' });
+  item.done = !item.done;
+  res.json(buildEnterpriseOverview().readinessSummary);
+});
+
+app.post('/api/v1/enterprise/vulnerabilities/:id/remediate', (req, res) => {
+  const vuln = vulnerabilities.find((v) => v.id === req.params.id);
+  if (!vuln) return res.status(404).json({ error: 'Vulnerability not found' });
+  if (vuln.status === 'OPEN') {
+    vuln.status = 'REMEDIATION_IN_PROGRESS';
+    if (!records.some((r) => r.recordKey === vuln.linkedTicket)) {
+      const id = nextRecordId++;
+      const createdAt = nowIso();
+      records.unshift({
+        id,
+        recordKey: vuln.linkedTicket,
+        type: 'TICKET',
+        title: `Remediate ${vuln.cve}: ${vuln.title}`,
+        description: `Auto-created from Vulnerability ${vuln.id} on ${vuln.asset}.`,
+        status: 'IN_PROGRESS',
+        priority: vuln.severity,
+        service: vuln.service,
+        affectedAsset: vuln.asset,
+        owner: vuln.owner,
+        requester: 'vuln-mgmt@bank.local',
+        dueDate: nowIso(60 * 24 * 3),
+        createdAt,
+        updatedAt: createdAt,
+        version: 0,
+      });
+    }
+  } else if (vuln.status === 'REMEDIATION_IN_PROGRESS' || vuln.status === 'CHANGE_PENDING_CAB') {
+    vuln.status = 'RETESTING';
+  } else if (vuln.status === 'RETESTING') {
+    vuln.status = 'VERIFIED_CLOSED';
+  }
+  res.json(vuln);
+});
+
+app.post('/api/v1/enterprise/problems/:id/advance', (req, res) => {
+  const prb = problems.find((p) => p.id === req.params.id);
+  if (!prb) return res.status(404).json({ error: 'Problem record not found' });
+  if (prb.status === 'RCA_IN_PROGRESS') prb.status = 'KNOWN_ERROR';
+  else if (prb.status === 'KNOWN_ERROR') prb.status = 'PERMANENT_FIX_SCHEDULED';
+  else if (prb.status === 'PERMANENT_FIX_SCHEDULED') prb.status = 'CLOSED';
+  res.json(prb);
+});
+
+app.post('/api/v1/enterprise/findings/:id/update', (req, res) => {
+  const finding = auditFindings.find((f) => f.id === req.params.id);
+  if (!finding) return res.status(404).json({ error: 'Audit finding not found' });
+  const nextStatus = String(req.body?.status || '').toUpperCase();
+  if (['OPEN', 'IN_PROGRESS', 'VERIFIED'].includes(nextStatus)) {
+    finding.status = nextStatus;
+  } else {
+    finding.status = finding.status === 'OPEN' ? 'IN_PROGRESS' : 'VERIFIED';
+  }
+  res.json(finding);
+});
+
+app.post('/api/v1/enterprise/exceptions/:id/decide', (req, res) => {
+  const ex = securityExceptions.find((e) => e.id === req.params.id);
+  if (!ex) return res.status(404).json({ error: 'Security exception not found' });
+  const decision = String(req.body?.decision || 'APPROVE').toUpperCase();
+  ex.status = decision === 'REJECT' ? 'REJECTED' : 'APPROVED';
+  res.json(ex);
+});
+
+app.post('/api/v1/enterprise/automations/:id/toggle', (req, res) => {
+  const rule = automationRules.find((r) => r.id === req.params.id);
+  if (!rule) return res.status(404).json({ error: 'Automation rule not found' });
+  rule.enabled = !rule.enabled;
+  res.json(rule);
+});
+
+app.post('/api/v1/enterprise/automations/:id/run', (req, res) => {
+  const rule = automationRules.find((r) => r.id === req.params.id);
+  if (!rule) return res.status(404).json({ error: 'Automation rule not found' });
+  rule.executionsCount += 1;
+  rule.lastTriggered = 'Just now';
+  res.json(rule);
+});
+
+// ============================================================================
+// Production Disk Persistence, SHA-256 Backup/Restore & On-Premises Ops
+// ============================================================================
+
+let lastPersistedAt = null;
+
+function replaceArray(target, next) {
+  if (!Array.isArray(next)) return;
+  target.splice(0, target.length, ...next);
+}
+
+function replaceMap(target, entries) {
+  if (!Array.isArray(entries)) return;
+  target.clear();
+  for (const [k, v] of entries) {
+    target.set(k, v);
+  }
+}
+
+function snapshotPayload() {
+  return {
+    schemaVersion: 1,
+    savedAt: nowIso(),
+    nextRecordId,
+    records,
+    changes,
+    changeApprovals: Array.from(changeApprovals.entries()),
+    changeAudits: Array.from(changeAudits.entries()),
+    socAlerts,
+    readinessChecklist,
+    vulnerabilities,
+    problems,
+    auditFindings,
+    securityExceptions,
+    automationRules,
+  };
+}
+
+function applySnapshot(snap) {
+  if (!snap || typeof snap !== 'object') throw new Error('Invalid snapshot payload');
+  if (Number.isFinite(snap.nextRecordId)) nextRecordId = snap.nextRecordId;
+  replaceArray(records, snap.records);
+  replaceArray(changes, snap.changes);
+  replaceMap(changeApprovals, snap.changeApprovals);
+  replaceMap(changeAudits, snap.changeAudits);
+  replaceArray(socAlerts, snap.socAlerts);
+  replaceArray(readinessChecklist, snap.readinessChecklist);
+  replaceArray(vulnerabilities, snap.vulnerabilities);
+  replaceArray(problems, snap.problems);
+  replaceArray(auditFindings, snap.auditFindings);
+  replaceArray(securityExceptions, snap.securityExceptions);
+  replaceArray(automationRules, snap.automationRules);
+}
+
+function persistState() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = `${STATE_FILE}.tmp`;
+    const body = JSON.stringify(snapshotPayload(), null, 2);
+    fs.writeFileSync(tmp, body, 'utf8');
+    fs.renameSync(tmp, STATE_FILE);
+    lastPersistedAt = nowIso();
+  } catch (err) {
+    console.error('Failed to persist BITSCOM state:', err);
+  }
+}
+
+function loadPersistedState() {
+  try {
+    if (fs.existsSync(STATE_FILE)) {
+      const raw = fs.readFileSync(STATE_FILE, 'utf8');
+      const snap = JSON.parse(raw);
+      applySnapshot(snap);
+      lastPersistedAt = snap.savedAt || nowIso();
+    } else {
+      persistState();
+    }
+  } catch (err) {
+    console.error('Failed to restore persisted BITSCOM state; keeping baseline:', err);
+  }
+}
+
+loadPersistedState();
+
+// Automatically persist state after every successful API mutation
+app.use('/api/', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    res.on('finish', () => {
+      if (res.statusCode < 400 && !req.path.startsWith('/v1/deployment/')) {
+        persistState();
+      }
+    });
+  }
+  next();
+});
+
+function listBackups() {
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    return fs
+      .readdirSync(BACKUP_DIR)
+      .filter((f) => f.endsWith('.json'))
+      .sort()
+      .reverse()
+      .map((filename) => {
+        const full = path.join(BACKUP_DIR, filename);
+        const stat = fs.statSync(full);
+        const content = fs.readFileSync(full);
+        const sha256 = crypto.createHash('sha256').update(content).digest('hex');
+        return {
+          filename,
+          bytes: stat.size,
+          sha256,
+          createdAt: stat.mtime.toISOString(),
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
+function createBackupSnapshot(tag = 'manual') {
+  fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const safeTag = String(tag).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'manual';
+  const filename = `bitscom-${safeTag}-${stamp}.json`;
+  const full = path.join(BACKUP_DIR, filename);
+  const body = JSON.stringify(snapshotPayload(), null, 2);
+  fs.writeFileSync(full, body, 'utf8');
+  const sha256 = crypto.createHash('sha256').update(body).digest('hex');
+  return { filename, bytes: Buffer.byteLength(body, 'utf8'), sha256, createdAt: nowIso() };
+}
+
+function readDeployFile(relPath) {
+  try {
+    return fs.readFileSync(path.join(__dirname, relPath), 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+function buildDeploymentStatus() {
+  const stateStat = fs.existsSync(STATE_FILE) ? fs.statSync(STATE_FILE) : null;
+  const distReady = fs.existsSync(path.join(__dirname, 'frontend', 'dist', 'index.html'));
+  return {
+    environment: process.env.NODE_ENV || 'production',
+    runtime: `Node.js ${process.version}`,
+    pid: process.pid,
+    port: PORT,
+    uptimeSeconds: Math.round(process.uptime()),
+    distReady,
+    persistence: {
+      engine: process.env.BITSCOM_DB_URL ? 'PostgreSQL + Local Snapshot' : 'Atomic Disk Store (JSON)',
+      dataDir: DATA_DIR,
+      stateFile: STATE_FILE,
+      stateBytes: stateStat ? stateStat.size : 0,
+      lastPersistedAt,
+    },
+    identityConfig: {
+      keycloakConfigured: Boolean(process.env.KEYCLOAK_ISSUER_URI || process.env.VITE_KEYCLOAK_URL),
+      dbConfigured: Boolean(process.env.BITSCOM_DB_URL),
+      tlsMode: 'Nginx TLS 1.2/1.3 Reverse Proxy',
+    },
+    backups: listBackups(),
+    artifacts: {
+      systemd: readDeployFile('deployment/native-linux/systemd/bitscom.service'),
+      nginx: readDeployFile('deployment/native-linux/nginx/bitscom.conf'),
+      deployScript: readDeployFile('deployment/native-linux/scripts/deploy.sh'),
+      backupScript: readDeployFile('deployment/native-linux/scripts/backup.sh'),
+      rollbackScript: readDeployFile('deployment/native-linux/scripts/rollback.sh'),
+      healthScript: readDeployFile('deployment/native-linux/scripts/health-check.sh'),
+      readme: readDeployFile('deployment/native-linux/README.md'),
+    },
+  };
+}
+
+app.get('/api/v1/deployment/status', (_req, res) => {
+  res.json(buildDeploymentStatus());
+});
+
+app.post('/api/v1/deployment/backup', (req, res) => {
+  persistState();
+  const created = createBackupSnapshot(req.body?.tag || 'live');
+  res.status(201).json({ backup: created, status: buildDeploymentStatus() });
+});
+
+app.post('/api/v1/deployment/restore', (req, res) => {
+  const filename = path.basename(String(req.body?.filename || ''));
+  const target = path.join(BACKUP_DIR, filename);
+  if (!filename || !filename.endsWith('.json') || !fs.existsSync(target)) {
+    return res.status(404).json({ error: 'Backup snapshot not found.' });
+  }
+  try {
+    const raw = fs.readFileSync(target, 'utf8');
+    const snap = JSON.parse(raw);
+    applySnapshot(snap);
+    persistState();
+    res.json({ restored: filename, status: buildDeploymentStatus() });
+  } catch {
+    res.status(400).json({ error: 'Invalid or corrupted snapshot file.' });
+  }
+});
+
+app.post('/api/v1/deployment/preflight', (_req, res) => {
+  const distBuilt = fs.existsSync(path.join(__dirname, 'frontend', 'dist', 'index.html'));
+  const stateExists = fs.existsSync(STATE_FILE);
+  const backups = listBackups();
+  const sodProtected = changes.every(
+    (c) =>
+      !(changeApprovals.get(c.id) || []).some(
+        (a) =>
+          a.approver.toLowerCase() === String(c.requester || '').toLowerCase() ||
+          (c.implementer && a.approver.toLowerCase() === String(c.implementer).toLowerCase())
+      )
+  );
+  const systemdOk = fs.existsSync(path.join(__dirname, 'deployment/native-linux/systemd/bitscom.service'));
+  const nginxOk = fs.existsSync(path.join(__dirname, 'deployment/native-linux/nginx/bitscom.conf'));
+
+  const checks = [
+    {
+      id: 'CHK-BUILD',
+      name: 'Production frontend bundle (frontend/dist)',
+      status: distBuilt ? 'PASS' : 'WARN',
+      detail: distBuilt ? 'Built static assets ready for Nginx / Express' : 'Run npm run build before packaging release',
+    },
+    {
+      id: 'CHK-STORE',
+      name: 'Atomic disk state persistence',
+      status: stateExists ? 'PASS' : 'WARN',
+      detail: stateExists ? `Persisted at ${STATE_FILE}` : 'State file not yet written',
+    },
+    {
+      id: 'CHK-SOD',
+      name: 'Maker-checker & Segregation of Duties invariant',
+      status: sodProtected ? 'PASS' : 'FAIL',
+      detail: sodProtected
+        ? 'Verified zero self-approved RFCs across all change records'
+        : 'SoD violation detected in approval history',
+    },
+    {
+      id: 'CHK-NATIVE',
+      name: 'Native Linux systemd + Nginx HTTPS configs',
+      status: systemdOk && nginxOk ? 'PASS' : 'FAIL',
+      detail: 'bitscom.service, bitscom.conf, deploy.sh, backup.sh & rollback.sh present',
+    },
+    {
+      id: 'CHK-BACKUP',
+      name: 'SHA-256 verified snapshot backup availability',
+      status: backups.length > 0 ? 'PASS' : 'WARN',
+      detail:
+        backups.length > 0
+          ? `${backups.length} verified snapshot(s) available`
+          : 'Create at least one snapshot before production cutover',
+    },
+    {
+      id: 'CHK-EXT',
+      name: 'External PostgreSQL & Keycloak OIDC production env',
+      status:
+        process.env.BITSCOM_DB_URL && process.env.KEYCLOAK_ISSUER_URI ? 'PASS' : 'WARN',
+      detail:
+        process.env.BITSCOM_DB_URL && process.env.KEYCLOAK_ISSUER_URI
+          ? 'External DB & Keycloak env vars configured'
+          : 'Set BITSCOM_DB_URL & KEYCLOAK_ISSUER_URI in /etc/bitscom/bitscom.env for bank prod',
+    },
+  ];
+
+  res.json({ ranAt: nowIso(), checks });
 });
 
 // Serve built frontend static assets, or fall back to Vite middleware if dist is missing

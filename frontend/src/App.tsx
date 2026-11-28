@@ -7,6 +7,7 @@ import {
   Bell,
   Boxes,
   BriefcaseBusiness,
+  Bug,
   CalendarClock,
   CalendarDays,
   ChartNoAxesCombined,
@@ -22,19 +23,23 @@ import {
   FileWarning,
   Filter,
   Flame,
+  GitBranch,
   GitPullRequest,
+  Layers,
   LayoutDashboard,
   LockKeyhole,
   Menu,
   PackageCheck,
   Plus,
   Search,
+  Server,
   Settings,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Target,
   Ticket,
+  Users,
   Workflow,
   X,
 } from 'lucide-react';
@@ -57,6 +62,30 @@ import {
   RiskDashboard,
   SocDashboard,
 } from './CategoryDashboards';
+import {
+  advanceProblem,
+  decideSecurityException,
+  EnterpriseOverviewData,
+  getEnterpriseOverview,
+  remediateVulnerability,
+  runAutomationRule,
+  toggleAutomationRule,
+  toggleReadinessGate,
+  updateAuditFinding,
+} from './enterpriseApi';
+import { RoadmapPhasesView } from './RoadmapPhasesView';
+import { OnPremDeploymentView } from './OnPremDeploymentView';
+import {
+  ChangeWorkspaceView,
+  CmdbDependencyView,
+  ComplianceAuditView,
+  EnterpriseSuiteView,
+  IdentitySodView,
+  IntegrationsAutomationView,
+  MyApprovalsView,
+  ProblemRcaView,
+  VulnerabilityView,
+} from './EnterpriseModules';
 
 const modules: { key: RecordType; label: string; icon: any; sub: string }[] = [
   { key: 'CHANGE', label: 'Change management', icon: GitPullRequest, sub: 'RFC & approvals' },
@@ -186,15 +215,27 @@ const nav = [
     ],
   },
   {
+    label: 'Program & Scope',
+    items: [
+      { label: '20-Phase roadmap', icon: Layers, key: 'ROADMAP' },
+      { label: 'Enterprise suite', icon: Boxes, key: 'ENTERPRISE_SUITE' },
+    ],
+  },
+  {
     label: 'Workspace',
     items: [
       { label: 'My approvals', icon: ClipboardCheck, key: 'APPROVALS' },
       { label: 'Change calendar', icon: CalendarClock, key: 'CALENDAR' },
+      { label: 'Identity & SoD', icon: Users, key: 'IDENTITY' },
     ],
   },
   {
     label: 'Operations',
-    items: modules.map((m) => ({ label: m.label, icon: m.icon, key: m.key })),
+    items: [
+      ...modules.map((m) => ({ label: m.label, icon: m.icon, key: m.key })),
+      { label: 'Vulnerabilities', icon: Bug, key: 'VULNERABILITIES' },
+      { label: 'Problem & RCA', icon: GitBranch, key: 'PROBLEMS' },
+    ],
   },
   {
     label: 'Governance',
@@ -202,6 +243,7 @@ const nav = [
       { label: 'Compliance', icon: Shield, key: 'COMPLIANCE' },
       { label: 'Audit evidence', icon: FileWarning, key: 'AUDIT' },
       { label: 'Integrations', icon: CloudCog, key: 'INTEGRATIONS' },
+      { label: 'On-prem & live ops', icon: Server, key: 'DEPLOYMENT' },
     ],
   },
 ];
@@ -234,6 +276,7 @@ export default function App() {
   const [records, setRecords] = useState<WorkRecord[]>(demo);
   const [summary, setSummary] = useState<any>(null);
   const [dashData, setDashData] = useState<DashboardCategoriesData | null>(null);
+  const [enterpriseData, setEnterpriseData] = useState<EnterpriseOverviewData | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -269,14 +312,16 @@ export default function App() {
   const loadWorkspaceData = useCallback(async () => {
     setLoading(true);
     try {
-      const [p, s, d] = await Promise.all([
+      const [p, s, d, ent] = await Promise.all([
         getRecords(current?.key, search),
         getSummary(),
         getDashboardCategories(),
+        getEnterpriseOverview(),
       ]);
       setRecords(p.content);
       setSummary(s);
       setDashData(d);
+      setEnterpriseData(ent);
       setError('');
     } catch {
       setError('Backend is not connected. Showing sample records; start the server to load live data.');
@@ -288,12 +333,18 @@ export default function App() {
   useEffect(() => {
     let live = true;
     setLoading(true);
-    Promise.all([getRecords(current?.key, search), getSummary(), getDashboardCategories()])
-      .then(([p, s, d]) => {
+    Promise.all([
+      getRecords(current?.key, search),
+      getSummary(),
+      getDashboardCategories(),
+      getEnterpriseOverview(),
+    ])
+      .then(([p, s, d, ent]) => {
         if (live) {
           setRecords(p.content);
           setSummary(s);
           setDashData(d);
+          setEnterpriseData(ent);
           setError('');
         }
       })
@@ -345,7 +396,7 @@ export default function App() {
       await decideChange(id, {
         stage,
         decision,
-        comments: `${decision === 'APPROVE' ? 'Approved' : 'Rejected'} via BITSCOM Change dashboard`,
+        comments: `${decision === 'APPROVE' ? 'Approved' : 'Rejected'} via BITSCOM Governance`,
       });
       await loadWorkspaceData();
     } catch (err: any) {
@@ -367,15 +418,33 @@ export default function App() {
     }
   };
 
+  const handleEnterpriseAction = async (id: string, fn: () => Promise<unknown>, errMsg: string) => {
+    setBusyId(id);
+    try {
+      await fn();
+      await loadWorkspaceData();
+    } catch {
+      setError(errMsg);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const title =
     current?.label ||
     currentCategory?.label ||
     ({
-      APPROVALS: 'My approvals',
-      CALENDAR: 'Change calendar',
-      COMPLIANCE: 'Compliance overview',
-      AUDIT: 'Audit evidence',
-      INTEGRATIONS: 'Integrations',
+      ROADMAP: '20-Phase implementation roadmap',
+      ENTERPRISE_SUITE: 'Additional enterprise modules',
+      IDENTITY: 'Identity, RBAC & SoD',
+      APPROVALS: 'My approvals & workflow engine',
+      CALENDAR: 'Change calendar & blackout windows',
+      VULNERABILITIES: 'Vulnerability management',
+      PROBLEMS: 'Problem & root cause management',
+      COMPLIANCE: 'Compliance & governance',
+      AUDIT: 'Audit evidence & findings',
+      INTEGRATIONS: 'Integrations & automation',
+      DEPLOYMENT: 'On-premises deployment & live operations',
     } as Record<string, string>)[active] ||
     'Overview';
 
@@ -388,13 +457,18 @@ export default function App() {
 
   const headingSubtitle = currentCategory
     ? currentCategory.desc
+    : active === 'ROADMAP'
+    ? 'Full 20-phase banking enterprise implementation plan, delivery workstreams and production readiness gates.'
+    : active === 'ENTERPRISE_SUITE'
+    ? 'PKI & certificates, security exceptions, vendor risk, BCP/DR and all 14 extended banking capabilities.'
     : active === 'HOME'
     ? viewRole === 'ADMIN'
       ? 'Enterprise-wide visibility, specialized role dashboards and operational decision support.'
       : 'Your requests, approvals, assigned work and service updates in one place.'
-    : 'Monitor, govern and track banking technology activities.';
+    : 'Monitor, govern and track banking technology activities across interconnected BITSCOM modules.';
 
   const pendingApprovalsBadge =
+    enterpriseData?.myApprovals.length ??
     dashData?.change.cabPendingCount ??
     records.filter((r) => r.status.includes('PENDING')).length;
 
@@ -609,6 +683,113 @@ export default function App() {
                 loading={loading}
               />
             )
+          ) : active === 'ROADMAP' && enterpriseData ? (
+            <RoadmapPhasesView
+              data={enterpriseData}
+              onNavigate={setActive}
+              onToggleReadiness={(id) =>
+                handleEnterpriseAction(
+                  id,
+                  () => toggleReadinessGate(id),
+                  'Unable to update production readiness gate.'
+                )
+              }
+              busyId={busyId}
+            />
+          ) : active === 'ENTERPRISE_SUITE' && enterpriseData ? (
+            <EnterpriseSuiteView
+              data={enterpriseData}
+              onDecideException={(id, decision) =>
+                handleEnterpriseAction(
+                  id,
+                  () => decideSecurityException(id, decision),
+                  'Unable to update security exception.'
+                )
+              }
+              busyId={busyId}
+            />
+          ) : active === 'IDENTITY' && enterpriseData ? (
+            <IdentitySodView data={enterpriseData} />
+          ) : active === 'APPROVALS' && enterpriseData ? (
+            <MyApprovalsView
+              data={enterpriseData}
+              onCabDecision={handleCabDecision}
+              onExceptionDecision={(id, decision) =>
+                handleEnterpriseAction(
+                  id,
+                  () => decideSecurityException(id, decision),
+                  'Unable to update exception approval.'
+                )
+              }
+              busyId={busyId}
+              onNavigate={setActive}
+            />
+          ) : (active === 'CALENDAR' || active === 'CHANGE') && enterpriseData ? (
+            <ChangeWorkspaceView
+              data={enterpriseData}
+              mode={active === 'CALENDAR' ? 'CALENDAR' : 'CHANGE'}
+              onReload={loadWorkspaceData}
+            />
+          ) : active === 'ASSET' && enterpriseData ? (
+            <CmdbDependencyView data={enterpriseData} />
+          ) : active === 'VULNERABILITIES' && enterpriseData ? (
+            <VulnerabilityView
+              data={enterpriseData}
+              onRemediate={(id) =>
+                handleEnterpriseAction(
+                  id,
+                  () => remediateVulnerability(id),
+                  'Unable to advance vulnerability remediation.'
+                )
+              }
+              busyId={busyId}
+              onNavigate={setActive}
+            />
+          ) : active === 'PROBLEMS' && enterpriseData ? (
+            <ProblemRcaView
+              data={enterpriseData}
+              onAdvance={(id) =>
+                handleEnterpriseAction(
+                  id,
+                  () => advanceProblem(id),
+                  'Unable to advance problem RCA stage.'
+                )
+              }
+              busyId={busyId}
+            />
+          ) : (active === 'COMPLIANCE' || active === 'AUDIT') && enterpriseData ? (
+            <ComplianceAuditView
+              data={enterpriseData}
+              onUpdateFinding={(id) =>
+                handleEnterpriseAction(
+                  id,
+                  () => updateAuditFinding(id),
+                  'Unable to update audit finding.'
+                )
+              }
+              busyId={busyId}
+            />
+          ) : active === 'INTEGRATIONS' && enterpriseData ? (
+            <IntegrationsAutomationView
+              data={enterpriseData}
+              onToggleAutomation={(id) =>
+                handleEnterpriseAction(
+                  id,
+                  () => toggleAutomationRule(id),
+                  'Unable to toggle automation rule.'
+                )
+              }
+              onRunAutomation={(id) =>
+                handleEnterpriseAction(
+                  id,
+                  () => runAutomationRule(id),
+                  'Unable to test automation rule.'
+                )
+              }
+              busyId={busyId}
+            />
+          ) : active === 'DEPLOYMENT' ? (
+            <OnPremDeploymentView onDataRestored={loadWorkspaceData} />
           ) : (
             <section className="panel module-panel">
               <div className="panel-head">
@@ -792,8 +973,8 @@ function AdminDashboard({ summary, records, dashData, setActive, loading }: any)
             <button className="btn-light" onClick={() => setActive('EXECUTIVE')}>
               <ShieldCheck size={15} /> Executive dashboard
             </button>
-            <button className="btn-ghost-light" onClick={() => setActive('CHANGE_DASH')}>
-              CAB &amp; Change dashboard <ArrowRight size={15} />
+            <button className="btn-ghost-light" onClick={() => setActive('ROADMAP')}>
+              20-Phase roadmap <ArrowRight size={15} />
             </button>
           </div>
         </div>

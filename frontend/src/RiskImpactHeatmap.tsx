@@ -10,6 +10,17 @@ export type HeatmapSelection =
   | { kind: 'BAND'; band: RiskBand; mode: ExposureMode }
   | null;
 
+export type HeatmapCellContext = {
+  frequency: number;
+  impact: number;
+  freqLabel: string;
+  impactLabel: string;
+  score: number;
+  band: RiskBand;
+  mode: ExposureMode;
+  risks: WorkRecord[];
+};
+
 const FREQUENCY_LEVELS = [
   { level: 5, short: 'F5', label: 'Almost Certain' },
   { level: 4, short: 'F4', label: 'Likely' },
@@ -71,12 +82,14 @@ export function RiskImpactHeatmap({
   onSelect,
   mode,
   onModeChange,
+  onOpenCellModal,
 }: {
   risks: WorkRecord[];
   selection: HeatmapSelection;
   onSelect: (next: HeatmapSelection) => void;
   mode: ExposureMode;
   onModeChange: (nextMode: ExposureMode) => void;
+  onOpenCellModal?: (ctx: HeatmapCellContext, focusedRisk?: WorkRecord) => void;
 }) {
   const [hoveredCell, setHoveredCell] = useState<{ frequency: number; impact: number } | null>(
     null
@@ -217,13 +230,28 @@ export function RiskImpactHeatmap({
                       onMouseLeave={() => setHoveredCell(null)}
                       onFocus={() => setHoveredCell({ frequency: freq.level, impact: imp.level })}
                       onBlur={() => setHoveredCell(null)}
-                      onClick={() =>
+                      onClick={() => {
                         onSelect(
                           isCellSelected
                             ? null
                             : { kind: 'CELL', frequency: freq.level, impact: imp.level, mode }
-                        )
-                      }
+                        );
+                        if (cell.items.length > 1 && onOpenCellModal) {
+                          onOpenCellModal(
+                            {
+                              frequency: freq.level,
+                              impact: imp.level,
+                              freqLabel: freq.label,
+                              impactLabel: imp.label,
+                              score: cell.score,
+                              band: cell.band,
+                              mode,
+                              risks: cell.items,
+                            },
+                            cell.items[0]
+                          );
+                        }
+                      }}
                     >
                       <strong className="tabular-nums">{count}</strong>
                       <small className="tabular-nums">
@@ -299,13 +327,32 @@ export function RiskImpactHeatmap({
             {inspectedCell.items.length ? (
               <div className="inspector-risk-list">
                 {inspectedCell.items.map((item) => (
-                  <div className="inspector-risk-item" key={item.id}>
+                  <button
+                    type="button"
+                    className="inspector-risk-item inspector-risk-btn"
+                    key={item.id}
+                    onClick={() =>
+                      onOpenCellModal?.(
+                        {
+                          frequency: inspectedCell.frequency,
+                          impact: inspectedCell.impact,
+                          freqLabel: inspectedFreqMeta.label,
+                          impactLabel: inspectedImpactMeta.label,
+                          score: inspectedCell.score,
+                          band: inspectedCell.band,
+                          mode,
+                          risks: inspectedCell.items,
+                        },
+                        item
+                      )
+                    }
+                  >
                     <span className="record-key tabular-nums">{item.recordKey}</span>
                     <span className="inspector-risk-name">{item.title}</span>
                     <span className="cat-meta-text tabular-nums">
                       {item.treatmentProgress ?? 40}% treated
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             ) : (

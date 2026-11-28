@@ -1,45 +1,60 @@
-# Native Linux deployment (no Docker)
+# Native Linux On-Premises Deployment (No Docker)
 
-Example target: Oracle Linux / RHEL-compatible Linux with systemd. Adjust package commands to your supported OS and bank standards.
+Target OS: Oracle Linux / RHEL 8+ or Ubuntu LTS with `systemd`, `nginx`, and **Node.js 22 LTS** (plus optional PostgreSQL 16 HA & Keycloak).
 
-## Build artifacts
+## 1. Build Release Bundle
 
 ```bash
-cd backend && mvn clean package -DskipTests
-cd ../frontend && npm ci && npm run build
+npm ci
+npm run build
 ```
 
-Copy backend `backend/target/bitscom-1.0.0.jar` and frontend `frontend/dist/` to a versioned release folder on the server. Expected layout:
+Stage a versioned release directory (e.g. `/tmp/bitscom-1.0.0`) containing:
+- `server.js`
+- `package.json` and `package-lock.json` / `node_modules`
+- `frontend/dist/`
+- `deployment/` and `database/`
+
+Expected server layout:
 
 ```text
-/opt/bitscom/releases/1.0.0/bitscom-backend.jar
-/opt/bitscom/releases/1.0.0/frontend/
-/opt/bitscom/current -> releases/1.0.0
+/opt/bitscom/releases/1.0.0/server.js
+/opt/bitscom/releases/1.0.0/frontend/dist/
+/opt/bitscom/current -> /opt/bitscom/releases/1.0.0
 /etc/bitscom/bitscom.env
+/var/lib/bitscom/bitscom-state.json
+/var/lib/bitscom/backups/
 ```
 
-Create service user and directories:
+## 2. Provision Service User & Hardened Directories
 
 ```bash
 sudo useradd --system --home /opt/bitscom --shell /sbin/nologin bitscom
 sudo install -d -o bitscom -g bitscom /opt/bitscom/releases
-sudo install -d -o bitscom -g bitscom /var/lib/bitscom
+sudo install -d -o bitscom -g bitscom /var/lib/bitscom /var/lib/bitscom/backups
 sudo install -d -o bitscom -g bitscom /var/log/bitscom
 sudo install -d -o root -g bitscom -m 0750 /etc/bitscom
+sudo cp .env.example /etc/bitscom/bitscom.env
+sudo chmod 0640 /etc/bitscom/bitscom.env
 ```
 
-Configure PostgreSQL database, set `/etc/bitscom/bitscom.env` from `.env.example`, and configure `KEYCLOAK_ISSUER_URI` for the production profile. Use a secrets manager for credentials. Production must not run with the `dev` profile.
+Set `NODE_ENV=production`, `PORT=3000`, `BITSCOM_DATA_DIR=/var/lib/bitscom`, and configure `KEYCLOAK_ISSUER_URI` / `BITSCOM_DB_URL` in `/etc/bitscom/bitscom.env`.
 
-Install `bitscom.service` from `systemd/bitscom.service` to `/etc/systemd/system/`, edit Java path and release path as needed, then:
+## 3. Install systemd Service & Nginx TLS Proxy
 
 ```bash
+sudo cp deployment/native-linux/systemd/bitscom.service /etc/systemd/system/bitscom.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now bitscom
 sudo systemctl status bitscom
+
+sudo cp deployment/native-linux/nginx/bitscom.conf /etc/nginx/conf.d/bitscom.conf
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Install Nginx configuration from `nginx/bitscom.conf` into `/etc/nginx/conf.d/`, update hostname and certificate paths, validate with `nginx -t`, then reload.
+## 4. Release, Automated Backup & Rollback
 
-## Release and rollback
-
-Use the included `scripts/deploy.sh` and `scripts/rollback.sh` after reviewing and adapting paths. Always deploy approved, scanned, signed release artifacts. Database migrations are forward-only; test migration compatibility and maintain a separately approved recovery plan.
+- Deploy release: `bash deployment/native-linux/scripts/deploy.sh 1.0.0 /tmp/bitscom-1.0.0`
+- Health check: `bash deployment/native-linux/scripts/health-check.sh`
+- Scheduled snapshot backup: `bash deployment/native-linux/scripts/backup.sh`
+- Instant rollback: `bash deployment/native-linux/scripts/rollback.sh /opt/bitscom/releases/<prev>`
