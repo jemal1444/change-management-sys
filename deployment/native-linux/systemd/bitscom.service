@@ -1,0 +1,26 @@
+[Unit]
+Description=BITSCOM Banking IT and Cybersecurity Management
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bitscom
+Group=bitscom
+WorkingDirectory=/opt/bitscom/current
+EnvironmentFile=/etc/bitscom/bitscom.env
+Environment=SPRING_PROFILES_ACTIVE=prod
+ExecStart=/usr/bin/java -XX:MaxRAMPercentage=70 -XX:+UseG1GC -Dspring.profiles.active=prod -jar /opt/bitscom/current/bitscom-backend.jar
+Restart=on-failure
+RestartSec=8
+TimeoutStopSec=60
+SuccessExitStatus=143
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/bitscom /var/log/bitscom
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

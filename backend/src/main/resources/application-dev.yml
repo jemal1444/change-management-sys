@@ -1,0 +1,9 @@
+server:
+  address: 127.0.0.1
+spring:
+  config:
+    activate:
+      on-profile: dev
+logging:
+  file:
+    name: ./logs/bitscom-dev.log

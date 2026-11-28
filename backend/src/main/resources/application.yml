@@ -1,0 +1,43 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+spring:
+  application:
+    name: bitscom
+  datasource:
+    url: ${BITSCOM_DB_URL:jdbc:postgresql://localhost:5432/bitscom}
+    username: ${BITSCOM_DB_USER:bitscom_app}
+    password: ${BITSCOM_DB_PASSWORD:bitscom_dev_password}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: 3
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+logging:
+  file:
+    name: ${BITSCOM_LOG_FILE:/var/log/bitscom/application.log}
+  level:
+    root: INFO
+    com.bank.bitscom: INFO
+---
+spring:
+  config:
+    activate:
+      on-profile: prod
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
