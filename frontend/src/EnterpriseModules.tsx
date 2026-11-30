@@ -51,8 +51,23 @@ import {
   CmdbAsset,
   EnterpriseOverviewData,
   getChangeHistory,
+  WorkflowEntityDomain,
 } from './enterpriseApi';
 import { calcPctDelta, TrendIndicator } from './TrendIndicator';
+import { WorkflowCycleStepper } from './WorkflowCycleStepper';
+import {
+  inferWorkflowStep,
+  MODULE_WORKFLOWS,
+  SLA_ESCALATION_LADDER,
+} from './workflows';
+
+const DARK_TOOLTIP = {
+  backgroundColor: '#0d1523',
+  borderRadius: 8,
+  border: '1px solid #24354e',
+  fontSize: 11,
+  color: '#e2e8f0',
+};
 
 function formatStatus(s: string) {
   return s.replaceAll('_', ' ').toLowerCase();
@@ -174,12 +189,17 @@ export function ChangeWorkspaceView({
   data,
   mode,
   onReload,
+  onAdvanceWorkflow,
+  busyId,
 }: {
   data: EnterpriseOverviewData;
   mode: 'CHANGE' | 'CALENDAR';
   onReload: () => Promise<void>;
+  onAdvanceWorkflow?: (domain: WorkflowEntityDomain, id: string, stepIndex: number) => Promise<void>;
+  busyId?: string | null;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [audits, setAudits] = useState<ChangeAuditEvent[]>([]);
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -251,6 +271,15 @@ export function ChangeWorkspaceView({
     });
   }, [data.allChanges]);
 
+  const stepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const c of data.allChanges) {
+      const s = inferWorkflowStep('CHANGE', c.status, (c as any).workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [data.allChanges]);
+
   const filteredChanges = useMemo(() => {
     const q = rfcSearch.trim().toLowerCase();
     return data.allChanges.filter((c) => {
@@ -258,12 +287,18 @@ export function ChangeWorkspaceView({
       if (rfcFilter === 'SCHEDULED' && !['SCHEDULED', 'APPROVED', 'IMPLEMENTING'].includes(c.status)) return false;
       if (rfcFilter === 'COMPLETED' && c.status !== 'COMPLETED') return false;
       if (rfcFilter === 'FAILED' && c.status !== 'FAILED') return false;
+      if (
+        selectedStep &&
+        inferWorkflowStep('CHANGE', c.status, (c as any).workflowStep) !== selectedStep
+      ) {
+        return false;
+      }
       if (!q) return true;
       return `${c.changeKey} ${c.title} ${c.businessService || ''} ${c.affectedAssets || ''}`
         .toLowerCase()
         .includes(q);
     });
-  }, [data.allChanges, rfcFilter, rfcSearch]);
+  }, [data.allChanges, rfcFilter, rfcSearch, selectedStep]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -378,6 +413,16 @@ export function ChangeWorkspaceView({
       </div>
 
       {mode === 'CHANGE' && (
+        <WorkflowCycleStepper
+          domain="CHANGE"
+          variant="board"
+          stepCounts={stepCounts}
+          selectedFilterStep={selectedStep}
+          onSelectStep={setSelectedStep}
+        />
+      )}
+
+      {mode === 'CHANGE' && (
         <div className="admin-grid">
           <section className="panel">
             <div className="panel-head">
@@ -394,12 +439,12 @@ export function ChangeWorkspaceView({
             <div className="chart-box">
               <ResponsiveContainer width="100%" height={225}>
                 <BarChart data={changeChartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                  <XAxis dataKey="type" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
-                  <Bar dataKey="active" name="Active / Pending" stackId="chg" fill="#2866d8" />
-                  <Bar dataKey="completed" name="Completed" stackId="chg" fill="#29bd83" radius={[4, 4, 0, 0]} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                  <XAxis dataKey="type" tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                  <Tooltip contentStyle={DARK_TOOLTIP} />
+                  <Bar dataKey="active" name="Active / Pending" stackId="chg" fill="#22d3ee" />
+                  <Bar dataKey="completed" name="Completed" stackId="chg" fill="#10b981" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -684,6 +729,28 @@ export function ChangeWorkspaceView({
               })}
             </div>
 
+            <WorkflowCycleStepper
+              domain="CHANGE"
+              variant="interactive"
+              currentStep={inferWorkflowStep(
+                'CHANGE',
+                selectedChange.status,
+                (selectedChange as any).workflowStep
+              )}
+              itemLabel={selectedChange.changeKey}
+              busy={busy || busyId === selectedChange.id}
+              onAdvanceStep={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow('CHANGE', selectedChange.id, step)
+                  : undefined
+              }
+              onStepTo={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow('CHANGE', selectedChange.id, step)
+                  : undefined
+              }
+            />
+
             <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <div className="row-actions" style={{ flexWrap: 'wrap' }}>
                 {selectedChange.status === 'DRAFT' && (
@@ -942,10 +1009,40 @@ export function ChangeWorkspaceView({
   );
 }
 
-export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
-  const [selectedAsset, setSelectedAsset] = useState<CmdbAsset>(data.cmdbAssets[0]);
+export function CmdbDependencyView({
+  data,
+  onAdvanceWorkflow,
+  busyId,
+}: {
+  data: EnterpriseOverviewData;
+  onAdvanceWorkflow?: (domain: WorkflowEntityDomain, id: string, stepIndex: number) => Promise<void>;
+  busyId?: string | null;
+}) {
+  const [selectedAssetId, setSelectedAssetId] = useState<string>(data.cmdbAssets[0]?.assetId || '');
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [ciSearch, setCiSearch] = useState('');
   const [ciFilter, setCiFilter] = useState<'ALL' | 'TIER-0' | 'TIER-1' | 'ATTENTION'>('ALL');
+
+  const selectedAsset = useMemo(
+    () => data.cmdbAssets.find((a) => a.assetId === selectedAssetId) || data.cmdbAssets[0],
+    [data.cmdbAssets, selectedAssetId]
+  );
+
+  const assetLifecycleStatus = (a: CmdbAsset) =>
+    a.eolStatus === 'DECOMMISSIONED'
+      ? 'DECOMMISSIONED'
+      : a.patchStatus === 'COMPLIANT'
+      ? 'OPERATIONAL'
+      : 'MAINTENANCE';
+
+  const stepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const a of data.cmdbAssets) {
+      const s = inferWorkflowStep('ASSET', assetLifecycleStatus(a), a.workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [data.cmdbAssets]);
 
   const tier0Count = useMemo(
     () => data.cmdbAssets.filter((a) => a.criticality === 'TIER-0').length,
@@ -998,12 +1095,18 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
       ) {
         return false;
       }
+      if (
+        selectedStep &&
+        inferWorkflowStep('ASSET', assetLifecycleStatus(a), a.workflowStep) !== selectedStep
+      ) {
+        return false;
+      }
       if (!q) return true;
       return `${a.assetId} ${a.name} ${a.type} ${a.zone} ${a.ip} ${a.service}`
         .toLowerCase()
         .includes(q);
     });
-  }, [data.cmdbAssets, ciFilter, ciSearch]);
+  }, [data.cmdbAssets, ciFilter, ciSearch, selectedStep]);
 
   return (
     <div className="cat-stack">
@@ -1074,6 +1177,14 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
         </div>
       </div>
 
+      <WorkflowCycleStepper
+        domain="ASSET"
+        variant="board"
+        stepCounts={stepCounts}
+        selectedFilterStep={selectedStep}
+        onSelectStep={setSelectedStep}
+      />
+
       <section className="panel" style={{ marginBottom: 18 }}>
         <div className="panel-head">
           <div>
@@ -1089,12 +1200,12 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
         <div className="dep-chain">
           {data.dependencyFlow.map((node, i) => {
             const linked = data.cmdbAssets.find((a) => a.name === node.asset);
-            const isSelected = selectedAsset.name === node.asset;
+            const isSelected = selectedAsset?.name === node.asset;
             return (
               <div className="dep-step-wrap" key={node.id}>
                 <button
                   className={`dep-node ${isSelected ? 'selected' : ''}`}
-                  onClick={() => linked && setSelectedAsset(linked)}
+                  onClick={() => linked && setSelectedAssetId(linked.assetId)}
                 >
                   <span className="cat-meta-text">{node.tier}</span>
                   <b>{node.node}</b>
@@ -1166,8 +1277,8 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
                 {filteredAssets.map((a) => (
                   <tr
                     key={a.assetId}
-                    className={selectedAsset.assetId === a.assetId ? 'row-selected' : ''}
-                    onClick={() => setSelectedAsset(a)}
+                    className={selectedAsset?.assetId === a.assetId ? 'row-selected' : ''}
+                    onClick={() => setSelectedAssetId(a.assetId)}
                   >
                     <td>
                       <b className="record-key">{a.name}</b>
@@ -1244,6 +1355,29 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
                   <b>{selectedAsset.downstream.join(', ')}</b>
                 </div>
               </div>
+              {selectedAsset && (
+                <WorkflowCycleStepper
+                  domain="ASSET"
+                  variant="interactive"
+                  currentStep={inferWorkflowStep(
+                    'ASSET',
+                    assetLifecycleStatus(selectedAsset),
+                    selectedAsset.workflowStep
+                  )}
+                  itemLabel={selectedAsset.assetId}
+                  busy={busyId === selectedAsset.assetId}
+                  onAdvanceStep={
+                    onAdvanceWorkflow
+                      ? (step) => onAdvanceWorkflow('ASSET', selectedAsset.assetId, step)
+                      : undefined
+                  }
+                  onStepTo={
+                    onAdvanceWorkflow
+                      ? (step) => onAdvanceWorkflow('ASSET', selectedAsset.assetId, step)
+                      : undefined
+                  }
+                />
+              )}
             </div>
           </section>
 
@@ -1257,12 +1391,12 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
             <div className="chart-box" style={{ minHeight: 200 }}>
               <ResponsiveContainer width="100%" height={190}>
                 <BarChart data={zoneData} margin={{ top: 8, right: 12, left: -20, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                  <XAxis dataKey="zone" tick={{ fontSize: 10, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                  <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
-                  <Bar dataKey="tier0" name="Tier-0" stackId="z" fill="#2866d8" />
-                  <Bar dataKey="tier1" name="Tier-1" stackId="z" fill="#80a9e8" radius={[4, 4, 0, 0]} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                  <XAxis dataKey="zone" tick={{ fontSize: 10, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                  <Tooltip contentStyle={DARK_TOOLTIP} />
+                  <Bar dataKey="tier0" name="Tier-0" stackId="z" fill="#22d3ee" />
+                  <Bar dataKey="tier1" name="Tier-1" stackId="z" fill="#3b82f6" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -1276,16 +1410,19 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
 export function VulnerabilityView({
   data,
   onRemediate,
+  onAdvanceWorkflow,
   busyId,
   onNavigate,
 }: {
   data: EnterpriseOverviewData;
   onRemediate: (id: string) => void;
+  onAdvanceWorkflow?: (domain: WorkflowEntityDomain, id: string, stepIndex: number) => Promise<void>;
   busyId: string | null;
   onNavigate: (view: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'CRITICAL_HIGH' | 'EXPOSED' | 'OVERDUE'>('ALL');
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [selectedVulnId, setSelectedVulnId] = useState<string | null>(null);
 
   const openFindings = useMemo(
@@ -1332,18 +1469,33 @@ export function VulnerabilityView({
     });
   }, [data.vulnerabilities]);
 
+  const stepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const v of data.vulnerabilities) {
+      const s = inferWorkflowStep('VULNERABILITIES', v.status, v.workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [data.vulnerabilities]);
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.vulnerabilities.filter((v) => {
       if (filter === 'CRITICAL_HIGH' && !['CRITICAL', 'HIGH'].includes(v.severity)) return false;
       if (filter === 'EXPOSED' && !v.internetExposed) return false;
       if (filter === 'OVERDUE' && v.slaDaysRemaining >= 0) return false;
+      if (
+        selectedStep &&
+        inferWorkflowStep('VULNERABILITIES', v.status, v.workflowStep) !== selectedStep
+      ) {
+        return false;
+      }
       if (!q) return true;
       return `${v.cve} ${v.title} ${v.asset} ${v.service} ${v.linkedTicket}`
         .toLowerCase()
         .includes(q);
     });
-  }, [data.vulnerabilities, filter, search]);
+  }, [data.vulnerabilities, filter, search, selectedStep]);
 
   const selectedVuln = useMemo(
     () => data.vulnerabilities.find((v) => v.id === selectedVulnId) ?? null,
@@ -1413,6 +1565,14 @@ export function VulnerabilityView({
         </button>
       </div>
 
+      <WorkflowCycleStepper
+        domain="VULNERABILITIES"
+        variant="board"
+        stepCounts={stepCounts}
+        selectedFilterStep={selectedStep}
+        onSelectStep={setSelectedStep}
+      />
+
       <div className="admin-grid">
         <section className="panel">
           <div className="panel-head">
@@ -1429,11 +1589,11 @@ export function VulnerabilityView({
           <div className="chart-box">
             <ResponsiveContainer width="100%" height={235}>
               <BarChart data={cvssChartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis dataKey="cve" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <YAxis domain={[0, 10]} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
-                <Bar dataKey="cvss" name="CVSS Score" fill="#df6269" radius={[4, 4, 0, 0]} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                <XAxis dataKey="cve" tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <YAxis domain={[0, 10]} tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={DARK_TOOLTIP} />
+                <Bar dataKey="cvss" name="CVSS Score" fill="#f43f5e" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1637,6 +1797,28 @@ export function VulnerabilityView({
                 </b>
               </div>
             </div>
+            <WorkflowCycleStepper
+              domain="VULNERABILITIES"
+              variant="interactive"
+              currentStep={inferWorkflowStep(
+                'VULNERABILITIES',
+                selectedVuln.status,
+                selectedVuln.workflowStep
+              )}
+              itemLabel={selectedVuln.cve}
+              busy={busyId === selectedVuln.id}
+              onAdvanceStep={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow('VULNERABILITY', selectedVuln.id, step)
+                  : undefined
+              }
+              onStepTo={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow('VULNERABILITY', selectedVuln.id, step)
+                  : undefined
+              }
+            />
+
             <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <div className="row-actions">
                 {selectedVuln.status !== 'VERIFIED_CLOSED' && (
@@ -1668,14 +1850,18 @@ export function VulnerabilityView({
 export function ProblemRcaView({
   data,
   onAdvance,
+  onAdvanceWorkflow,
   busyId,
 }: {
   data: EnterpriseOverviewData;
   onAdvance: (id: string) => void;
+  onAdvanceWorkflow?: (domain: WorkflowEntityDomain, id: string, stepIndex: number) => Promise<void>;
   busyId: string | null;
 }) {
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState<'ALL' | 'RCA_IN_PROGRESS' | 'KNOWN_ERROR' | 'PERMANENT_FIX_SCHEDULED' | 'CLOSED'>('ALL');
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
+  const [selectedProblemId, setSelectedProblemId] = useState<string | null>(null);
 
   const activeProblems = useMemo(
     () => data.problems.filter((p) => p.status !== 'CLOSED'),
@@ -1718,16 +1904,33 @@ export function ProblemRcaView({
     });
   }, [data.problems]);
 
+  const stepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const p of data.problems) {
+      const s = inferWorkflowStep('PROBLEMS', p.status, p.workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [data.problems]);
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.problems.filter((p) => {
       if (stageFilter !== 'ALL' && p.status !== stageFilter) return false;
+      if (selectedStep && inferWorkflowStep('PROBLEMS', p.status, p.workflowStep) !== selectedStep) {
+        return false;
+      }
       if (!q) return true;
       return `${p.id} ${p.title} ${p.service} ${p.rootCauseSummary} ${p.linkedChange}`
         .toLowerCase()
         .includes(q);
     });
-  }, [data.problems, stageFilter, search]);
+  }, [data.problems, stageFilter, search, selectedStep]);
+
+  const selectedProblem = useMemo(
+    () => data.problems.find((p) => p.id === selectedProblemId) ?? null,
+    [data.problems, selectedProblemId]
+  );
 
   return (
     <div className="cat-stack">
@@ -1789,6 +1992,14 @@ export function ProblemRcaView({
         </div>
       </div>
 
+      <WorkflowCycleStepper
+        domain="PROBLEMS"
+        variant="board"
+        stepCounts={stepCounts}
+        selectedFilterStep={selectedStep}
+        onSelectStep={setSelectedStep}
+      />
+
       <div className="admin-grid">
         <section className="panel">
           <div className="panel-head">
@@ -1802,11 +2013,11 @@ export function ProblemRcaView({
           <div className="chart-box">
             <ResponsiveContainer width="100%" height={225}>
               <BarChart data={incidentImpactData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis dataKey="id" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
-                <Bar dataKey="incidents" name="Linked Incidents" fill="#5282ca" radius={[4, 4, 0, 0]} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                <XAxis dataKey="id" tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={DARK_TOOLTIP} />
+                <Bar dataKey="incidents" name="Linked Incidents" fill="#22d3ee" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1888,7 +2099,12 @@ export function ProblemRcaView({
         </div>
         <div className="compact-list">
           {visible.map((p) => (
-            <div className="failed-item" key={p.id}>
+            <div
+              className="failed-item"
+              key={p.id}
+              style={{ cursor: 'pointer' }}
+              onClick={() => setSelectedProblemId(p.id)}
+            >
               <div className="failed-top">
                 <div>
                   <span className="record-key tabular-nums">
@@ -1896,10 +2112,17 @@ export function ProblemRcaView({
                   </span>
                   <b>{p.title}</b>
                 </div>
-                <div className="row-actions">
+                <div className="row-actions" onClick={(e) => e.stopPropagation()}>
                   <span className={`status-pill ${p.status.toLowerCase()}`}>
                     {formatStatus(p.status)}
                   </span>
+                  <button
+                    type="button"
+                    className="btn-inline"
+                    onClick={() => setSelectedProblemId(p.id)}
+                  >
+                    Workflow
+                  </button>
                   {p.status !== 'CLOSED' && (
                     <button
                       className="btn-inline primary"
@@ -1924,6 +2147,100 @@ export function ProblemRcaView({
           ))}
         </div>
       </section>
+
+      {selectedProblem && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedProblemId(null)}
+        >
+          <div className="modal risk-band-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <div className="risk-modal-kicker">
+                  <span className="record-key tabular-nums">{selectedProblem.id}</span>
+                  <span className={`status-pill ${selectedProblem.status.toLowerCase()}`}>
+                    {formatStatus(selectedProblem.status)}
+                  </span>
+                  <span className="cat-meta-text">
+                    {selectedProblem.service} · Linked RFC {selectedProblem.linkedChange}
+                  </span>
+                </div>
+                <h2>{selectedProblem.title}</h2>
+                <p>Owner: {selectedProblem.owner} · Root cause: {selectedProblem.rootCauseSummary}</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setSelectedProblemId(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="risk-detail-meta-grid">
+              <div>
+                <small>Five Whys Analysis</small>
+                <b>{selectedProblem.fiveWhys}</b>
+              </div>
+              <div>
+                <small>KEDB Workaround</small>
+                <b>{selectedProblem.workaround}</b>
+              </div>
+              <div>
+                <small>Related Incidents</small>
+                <b className="tabular-nums">{selectedProblem.relatedIncidents.join(', ')}</b>
+              </div>
+              <div>
+                <small>Permanent Fix RFC</small>
+                <b className="tabular-nums">{selectedProblem.linkedChange}</b>
+              </div>
+            </div>
+            <WorkflowCycleStepper
+              domain="PROBLEMS"
+              variant="interactive"
+              currentStep={inferWorkflowStep(
+                'PROBLEMS',
+                selectedProblem.status,
+                selectedProblem.workflowStep
+              )}
+              itemLabel={selectedProblem.id}
+              busy={busyId === selectedProblem.id}
+              onAdvanceStep={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow('PROBLEM', selectedProblem.id, step)
+                  : undefined
+              }
+              onStepTo={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow('PROBLEM', selectedProblem.id, step)
+                  : undefined
+              }
+            />
+            <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <div className="row-actions">
+                {selectedProblem.status !== 'CLOSED' && (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={busyId === selectedProblem.id}
+                    onClick={() => onAdvance(selectedProblem.id)}
+                  >
+                    Advance RCA stage
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setSelectedProblemId(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1931,14 +2248,18 @@ export function ProblemRcaView({
 export function ComplianceAuditView({
   data,
   onUpdateFinding,
+  onAdvanceWorkflow,
   busyId,
 }: {
   data: EnterpriseOverviewData;
   onUpdateFinding: (id: string) => void;
+  onAdvanceWorkflow?: (domain: WorkflowEntityDomain, id: string, stepIndex: number) => Promise<void>;
   busyId: string | null;
 }) {
   const [findingFilter, setFindingFilter] = useState<'ALL' | 'OPEN' | 'IN_PROGRESS' | 'VERIFIED'>('ALL');
   const [findingSearch, setFindingSearch] = useState('');
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
+  const [selectedFindingId, setSelectedFindingId] = useState<string | null>(null);
 
   const totalControls = useMemo(
     () => data.frameworks.reduce((sum, f) => sum + f.totalControls, 0),
@@ -1967,16 +2288,36 @@ export function ComplianceAuditView({
     [data.frameworks]
   );
 
+  const stepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const f of data.auditFindings) {
+      const s = inferWorkflowStep('COMPLIANCE', f.status, f.workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [data.auditFindings]);
+
   const visibleFindings = useMemo(() => {
     const q = findingSearch.trim().toLowerCase();
     return data.auditFindings.filter((f) => {
       if (findingFilter !== 'ALL' && f.status !== findingFilter) return false;
+      if (
+        selectedStep &&
+        inferWorkflowStep('COMPLIANCE', f.status, f.workflowStep) !== selectedStep
+      ) {
+        return false;
+      }
       if (!q) return true;
       return `${f.id} ${f.title} ${f.framework} ${f.owner} ${f.evidenceRef}`
         .toLowerCase()
         .includes(q);
     });
-  }, [data.auditFindings, findingFilter, findingSearch]);
+  }, [data.auditFindings, findingFilter, findingSearch, selectedStep]);
+
+  const selectedFinding = useMemo(
+    () => data.auditFindings.find((f) => f.id === selectedFindingId) ?? null,
+    [data.auditFindings, selectedFindingId]
+  );
 
   return (
     <div className="cat-stack">
@@ -2049,6 +2390,14 @@ export function ComplianceAuditView({
         </div>
       </div>
 
+      <WorkflowCycleStepper
+        domain="COMPLIANCE"
+        variant="board"
+        stepCounts={stepCounts}
+        selectedFilterStep={selectedStep}
+        onSelectStep={setSelectedStep}
+      />
+
       <section className="panel" style={{ marginBottom: 18 }}>
         <div className="panel-head">
           <div>
@@ -2062,11 +2411,11 @@ export function ComplianceAuditView({
         <div className="chart-box">
           <ResponsiveContainer width="100%" height={235}>
             <BarChart data={frameworkChartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-              <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-              <YAxis domain={[50, 100]} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
-              <Bar dataKey="readiness" name="Readiness %" fill="#2866d8" radius={[4, 4, 0, 0]} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+              <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+              <YAxis domain={[50, 100]} tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={DARK_TOOLTIP} />
+              <Bar dataKey="readiness" name="Readiness %" fill="#22d3ee" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -2156,7 +2505,12 @@ export function ComplianceAuditView({
           </div>
           <div className="compact-list">
             {visibleFindings.map((f) => (
-              <div className="failed-item" key={f.id}>
+              <div
+                className="failed-item"
+                key={f.id}
+                style={{ cursor: 'pointer' }}
+                onClick={() => setSelectedFindingId(f.id)}
+              >
                 <div className="failed-top">
                   <div>
                     <span className="record-key tabular-nums">
@@ -2164,10 +2518,17 @@ export function ComplianceAuditView({
                     </span>
                     <b>{f.title}</b>
                   </div>
-                  <div className="row-actions">
+                  <div className="row-actions" onClick={(e) => e.stopPropagation()}>
                     <span className={`status-pill ${f.status.toLowerCase()}`}>
                       {formatStatus(f.status)}
                     </span>
+                    <button
+                      type="button"
+                      className="btn-inline"
+                      onClick={() => setSelectedFindingId(f.id)}
+                    >
+                      Workflow
+                    </button>
                     {f.status !== 'VERIFIED' && (
                       <button
                         className="btn-inline primary"
@@ -2188,6 +2549,100 @@ export function ComplianceAuditView({
           </div>
         </section>
       </div>
+
+      {selectedFinding && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedFindingId(null)}
+        >
+          <div className="modal risk-band-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <div className="risk-modal-kicker">
+                  <span className="record-key tabular-nums">{selectedFinding.id}</span>
+                  <span className={`status-pill ${selectedFinding.status.toLowerCase()}`}>
+                    {formatStatus(selectedFinding.status)}
+                  </span>
+                  <span className="cat-meta-text">
+                    {selectedFinding.framework} · Severity {selectedFinding.severity}
+                  </span>
+                </div>
+                <h2>{selectedFinding.title}</h2>
+                <p>Evidence Reference: {selectedFinding.evidenceRef} · Target Date: {selectedFinding.targetDate}</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setSelectedFindingId(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="risk-detail-meta-grid">
+              <div>
+                <small>Corrective Action Plan (CAPA)</small>
+                <b>{selectedFinding.cap}</b>
+              </div>
+              <div>
+                <small>Control Owner</small>
+                <b>{selectedFinding.owner}</b>
+              </div>
+              <div>
+                <small>Framework</small>
+                <b>{selectedFinding.framework}</b>
+              </div>
+              <div>
+                <small>Evidence Reference</small>
+                <b className="tabular-nums">{selectedFinding.evidenceRef}</b>
+              </div>
+            </div>
+            <WorkflowCycleStepper
+              domain="COMPLIANCE"
+              variant="interactive"
+              currentStep={inferWorkflowStep(
+                'COMPLIANCE',
+                selectedFinding.status,
+                selectedFinding.workflowStep
+              )}
+              itemLabel={selectedFinding.id}
+              busy={busyId === selectedFinding.id}
+              onAdvanceStep={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow('FINDING', selectedFinding.id, step)
+                  : undefined
+              }
+              onStepTo={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow('FINDING', selectedFinding.id, step)
+                  : undefined
+              }
+            />
+            <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <div className="row-actions">
+                {selectedFinding.status !== 'VERIFIED' && (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={busyId === selectedFinding.id}
+                    onClick={() => onUpdateFinding(selectedFinding.id)}
+                  >
+                    {selectedFinding.status === 'OPEN' ? 'Start CAPA remediation' : 'Verify audit evidence'}
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setSelectedFindingId(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -2360,6 +2815,28 @@ export function IntegrationsAutomationView({
           </div>
         </section>
       </div>
+
+      <section className="panel" style={{ marginTop: 18 }}>
+        <div className="panel-head">
+          <div>
+            <h3>
+              <ShieldAlert size={16} /> Shared SLA &amp; Escalation Ladder (BESPM Section 20)
+            </h3>
+            <p>Unified 5-level automated breach escalation chain across all 10 BITSCOM security &amp; IT modules</p>
+          </div>
+          <span className="data-tag">5 ESCALATION TIERS</span>
+        </div>
+        <div className="sla-grid">
+          {SLA_ESCALATION_LADDER.map((tier) => (
+            <div className="sla-tier-card" key={tier.level}>
+              <span className="record-key">{tier.level}</span>
+              <b>{tier.role}</b>
+              <p className="tabular-nums">Trigger: {tier.trigger}</p>
+              <small>Channel: {tier.channel}</small>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
@@ -2536,3 +3013,80 @@ export function EnterpriseSuiteView({
     </div>
   );
 }
+
+export function SlaEscalationView({ onNavigate }: { onNavigate: (view: string) => void }) {
+  const workflowSpecs = Object.values(MODULE_WORKFLOWS);
+  return (
+    <div className="cat-stack">
+      <section className="panel">
+        <div className="panel-head">
+          <div>
+            <h3>
+              <ShieldAlert size={16} /> Shared SLA &amp; Escalation Ladder (Levels 1–5)
+            </h3>
+            <p>
+              Automated breach warnings at 75% / 90% and executive escalation gates across Change, Incident, Risk, Vulnerability, Patch &amp; Compliance workflows.
+            </p>
+          </div>
+          <span className="data-tag">SECTION 20 POLICY</span>
+        </div>
+        <div className="sla-grid">
+          {SLA_ESCALATION_LADDER.map((tier) => (
+            <div className="sla-tier-card" key={tier.level}>
+              <span className="record-key">{tier.level}</span>
+              <b>{tier.role}</b>
+              <p className="tabular-nums">Trigger: {tier.trigger}</p>
+              <small>Channel: {tier.channel}</small>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="panel table-panel" style={{ marginTop: 18 }}>
+        <div className="panel-head">
+          <div>
+            <h3>
+              <Workflow size={16} /> 10-Module Workflow &amp; SLA Registry
+            </h3>
+            <p>Click any module row to open its full 13–14 step operational lifecycle board</p>
+          </div>
+          <span className="data-tag tabular-nums">{workflowSpecs.length} MODULES</span>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>MODULE</th>
+                <th>STEPS</th>
+                <th>GATED CONTROLS</th>
+                <th>SLA BENCHMARKS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {workflowSpecs.map((spec) => {
+                const gates = spec.steps
+                  .filter((s) => s.gate)
+                  .map((s) => s.gate)
+                  .join(' · ');
+                return (
+                  <tr key={spec.key} onClick={() => onNavigate(spec.key)}>
+                    <td>
+                      <b className="record-title">{spec.title}</b>
+                      <small>{spec.subtitle}</small>
+                    </td>
+                    <td className="tabular-nums">
+                      <b>{spec.steps.length} steps</b>
+                    </td>
+                    <td>{gates || 'Standard role checks'}</td>
+                    <td className="tabular-nums">{spec.slaSummary}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+

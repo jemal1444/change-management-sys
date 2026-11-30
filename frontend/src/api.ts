@@ -31,6 +31,7 @@ export type WorkRecord = {
   compliancePct?: number;
   backupVerified?: boolean;
   category?: string;
+  workflowStep?: number;
   isOverdue?: boolean;
   daysOverdue?: number;
 };
@@ -64,6 +65,7 @@ export type SocAlert = {
   status: 'UNACKNOWLEDGED' | 'INVESTIGATING' | 'CONTAINED' | 'DISMISSED';
   mttdMinutes: number;
   detectedAt: string;
+  workflowStep?: number;
 };
 
 export type CabApproval = {
@@ -96,6 +98,7 @@ export type CabChangeItem = {
   postReview?: string;
   approvals?: CabApproval[];
   nextStage?: string;
+  workflowStep?: number;
 };
 
 export type RiskHeatmapCell = {

@@ -87,6 +87,7 @@ export type CmdbAsset = {
   eolStatus: string;
   upstream: string[];
   downstream: string[];
+  workflowStep?: number;
 };
 
 export type DependencyNode = {
@@ -115,6 +116,7 @@ export type VulnerabilityItem = {
   linkedChange: string;
   linkedRisk: string;
   owner: string;
+  workflowStep?: number;
 };
 
 export type ProblemItem = {
@@ -128,6 +130,7 @@ export type ProblemItem = {
   workaround: string;
   linkedChange: string;
   owner: string;
+  workflowStep?: number;
 };
 
 export type AuditFinding = {
@@ -140,6 +143,7 @@ export type AuditFinding = {
   status: string;
   evidenceRef: string;
   cap: string;
+  workflowStep?: number;
 };
 
 export type BankIntegration = {
@@ -200,6 +204,16 @@ export type ChangeAuditEvent = {
   occurredAt: string;
 };
 
+export type EnterpriseNotification = {
+  id: string;
+  severity: string;
+  module: string;
+  target: string;
+  title: string;
+  detail: string;
+  timestamp: string;
+};
+
 export type EnterpriseOverviewData = {
   phases: ImplementationPhase[];
   readinessChecklist: ReadinessGate[];
@@ -234,6 +248,7 @@ export type EnterpriseOverviewData = {
   enterpriseModules: EnterpriseModuleSpec[];
   certificates: CertificateRecord[];
   securityExceptions: SecurityExceptionItem[];
+  notifications?: EnterpriseNotification[];
 };
 
 const ENT_API = (import.meta.env.VITE_API_BASE || '') + '/api/v1/enterprise';
@@ -307,6 +322,31 @@ export async function runAutomationRule(id: string) {
     headers: await authHeaders(),
   });
   if (!r.ok) throw new Error(`Unable to execute automation (${r.status})`);
+  return r.json();
+}
+
+export type WorkflowEntityDomain =
+  | 'RECORD'
+  | 'CHANGE'
+  | 'ASSET'
+  | 'VULNERABILITY'
+  | 'PROBLEM'
+  | 'FINDING'
+  | 'ALERT';
+
+export async function advanceWorkflowStep(
+  domain: WorkflowEntityDomain,
+  id: string | number,
+  stepIndex: number,
+  status?: string
+) {
+  const base = (import.meta.env.VITE_API_BASE || '') + '/api/v1/workflow/advance';
+  const r = await fetch(base, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify({ domain, id, stepIndex, status }),
+  });
+  if (!r.ok) throw new Error(`Unable to update workflow stage (${r.status})`);
   return r.json();
 }
 

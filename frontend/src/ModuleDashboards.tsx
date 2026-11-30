@@ -26,6 +26,16 @@ import {
 } from 'recharts';
 import { WorkRecord } from './api';
 import { calcPctDelta, TrendIndicator } from './TrendIndicator';
+import { WorkflowCycleStepper } from './WorkflowCycleStepper';
+import { inferWorkflowStep } from './workflows';
+
+const DARK_TOOLTIP = {
+  backgroundColor: '#0d1523',
+  borderRadius: 8,
+  border: '1px solid #24354e',
+  fontSize: 11,
+  color: '#e2e8f0',
+};
 
 const CLOSED_STATUSES = new Set(['CLOSED', 'RESOLVED', 'REJECTED', 'COMPLETED']);
 
@@ -44,18 +54,21 @@ function formatAge(iso: string) {
 export function IncidentManagementDashboard({
   records,
   onUpdateStatus,
+  onAdvanceWorkflow,
   onCreateNew,
   onNavigate,
   busyId,
 }: {
   records: WorkRecord[];
   onUpdateStatus: (record: WorkRecord, nextStatus: string) => Promise<void>;
+  onAdvanceWorkflow?: (id: number, stepIndex: number) => Promise<void>;
   onCreateNew: () => void;
   onNavigate: (target: string) => void;
   busyId: string | null;
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'ACTIVE' | 'CRITICAL_HIGH' | 'RESOLVED'>('ALL');
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const incidents = useMemo(
@@ -127,9 +140,21 @@ export function IncidentManagementDashboard({
     });
   }, [incidents]);
 
+  const stepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const inc of incidents) {
+      const s = inferWorkflowStep('INCIDENT', inc.status, inc.workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [incidents]);
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return incidents.filter((i) => {
+      if (selectedStep !== null && inferWorkflowStep('INCIDENT', i.status, i.workflowStep) !== selectedStep) {
+        return false;
+      }
       if (filter === 'ACTIVE' && CLOSED_STATUSES.has(i.status)) return false;
       if (filter === 'CRITICAL_HIGH' && !['CRITICAL', 'HIGH'].includes(i.priority)) return false;
       if (filter === 'RESOLVED' && !['RESOLVED', 'CLOSED'].includes(i.status)) return false;
@@ -138,7 +163,7 @@ export function IncidentManagementDashboard({
         .toLowerCase()
         .includes(q);
     });
-  }, [incidents, filter, search]);
+  }, [incidents, filter, search, selectedStep]);
 
   const selectedIncident = useMemo(
     () => incidents.find((i) => i.id === selectedId) ?? null,
@@ -147,6 +172,13 @@ export function IncidentManagementDashboard({
 
   return (
     <div className="cat-stack">
+      <WorkflowCycleStepper
+        domain="INCIDENT"
+        variant="board"
+        stepCounts={stepCounts}
+        selectedFilterStep={selectedStep}
+        onSelectStep={setSelectedStep}
+      />
       <div className="insight-grid">
         <div className="insight-card static-card">
           <div className="insight-icon red">
@@ -224,10 +256,10 @@ export function IncidentManagementDashboard({
           <div className="chart-box">
             <ResponsiveContainer width="100%" height={235}>
               <BarChart data={serviceVolumeData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis dataKey="service" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                <XAxis dataKey="service" tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={DARK_TOOLTIP} />
                 <Bar dataKey="criticalHigh" name="Critical / High" stackId="inc" fill="#df6269" />
                 <Bar dataKey="mediumLow" name="Medium / Low" stackId="inc" fill="#3977d5" radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -411,6 +443,23 @@ export function IncidentManagementDashboard({
                 </b>
               </div>
             </div>
+            <WorkflowCycleStepper
+              domain="INCIDENT"
+              variant="interactive"
+              itemLabel={selectedIncident.recordKey}
+              currentStep={inferWorkflowStep('INCIDENT', selectedIncident.status, selectedIncident.workflowStep)}
+              busy={busyId === String(selectedIncident.id)}
+              onAdvanceStep={
+                onAdvanceWorkflow
+                  ? (nextStep) => onAdvanceWorkflow(selectedIncident.id, nextStep)
+                  : undefined
+              }
+              onStepTo={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow(selectedIncident.id, step)
+                  : undefined
+              }
+            />
             <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <div className="row-actions">
                 {!['IN_PROGRESS', 'RESOLVED', 'CLOSED'].includes(selectedIncident.status) && (
@@ -458,16 +507,19 @@ export function IncidentManagementDashboard({
 export function PatchManagementDashboard({
   records,
   onUpdateStatus,
+  onAdvanceWorkflow,
   onCreateNew,
   busyId,
 }: {
   records: WorkRecord[];
   onUpdateStatus: (record: WorkRecord, nextStatus: string) => Promise<void>;
+  onAdvanceWorkflow?: (id: number, stepIndex: number) => Promise<void>;
   onCreateNew: () => void;
   busyId: string | null;
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'CRITICAL_HIGH' | 'RESOLVED'>('ALL');
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const patches = useMemo(() => records.filter((r) => r.type === 'PATCH'), [records]);
@@ -524,9 +576,21 @@ export function PatchManagementDashboard({
     });
   }, [patches]);
 
+  const stepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const p of patches) {
+      const s = inferWorkflowStep('PATCH', p.status, p.workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [patches]);
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return patches.filter((p) => {
+      if (selectedStep !== null && inferWorkflowStep('PATCH', p.status, p.workflowStep) !== selectedStep) {
+        return false;
+      }
       if (filter === 'PENDING' && CLOSED_STATUSES.has(p.status)) return false;
       if (filter === 'CRITICAL_HIGH' && !['CRITICAL', 'HIGH'].includes(p.priority)) return false;
       if (filter === 'RESOLVED' && !['RESOLVED', 'CLOSED'].includes(p.status)) return false;
@@ -535,7 +599,7 @@ export function PatchManagementDashboard({
         .toLowerCase()
         .includes(q);
     });
-  }, [patches, filter, search]);
+  }, [patches, filter, search, selectedStep]);
 
   const selectedPatch = useMemo(
     () => patches.find((p) => p.id === selectedId) ?? null,
@@ -544,6 +608,13 @@ export function PatchManagementDashboard({
 
   return (
     <div className="cat-stack">
+      <WorkflowCycleStepper
+        domain="PATCH"
+        variant="board"
+        stepCounts={stepCounts}
+        selectedFilterStep={selectedStep}
+        onSelectStep={setSelectedStep}
+      />
       <div className="insight-grid">
         <div className="insight-card static-card">
           <div className="insight-icon blue">
@@ -621,10 +692,10 @@ export function PatchManagementDashboard({
           <div className="chart-box">
             <ResponsiveContainer width="100%" height={235}>
               <BarChart data={rolloutChartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis dataKey="key" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                <XAxis dataKey="key" tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={DARK_TOOLTIP} />
                 <Bar dataKey="compliance" name="Patched %" fill="#2866d8" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -815,6 +886,23 @@ export function PatchManagementDashboard({
                 <b>{selectedPatch.owner || 'Patch Operations'}</b>
               </div>
             </div>
+            <WorkflowCycleStepper
+              domain="PATCH"
+              variant="interactive"
+              itemLabel={selectedPatch.recordKey}
+              currentStep={inferWorkflowStep('PATCH', selectedPatch.status, selectedPatch.workflowStep)}
+              busy={busyId === String(selectedPatch.id)}
+              onAdvanceStep={
+                onAdvanceWorkflow
+                  ? (nextStep) => onAdvanceWorkflow(selectedPatch.id, nextStep)
+                  : undefined
+              }
+              onStepTo={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow(selectedPatch.id, step)
+                  : undefined
+              }
+            />
             <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <div className="row-actions">
                 {selectedPatch.status === 'OPEN' && (
@@ -862,16 +950,19 @@ export function PatchManagementDashboard({
 export function SecurityTicketingDashboard({
   records,
   onUpdateStatus,
+  onAdvanceWorkflow,
   onCreateNew,
   busyId,
 }: {
   records: WorkRecord[];
   onUpdateStatus: (record: WorkRecord, nextStatus: string) => Promise<void>;
+  onAdvanceWorkflow?: (id: number, stepIndex: number) => Promise<void>;
   onCreateNew: () => void;
   busyId: string | null;
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'NEW_OPEN' | 'IN_PROGRESS' | 'RESOLVED'>('ALL');
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const tickets = useMemo(() => records.filter((r) => r.type === 'TICKET'), [records]);
@@ -911,9 +1002,21 @@ export function SecurityTicketingDashboard({
     [tickets]
   );
 
+  const stepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const t of tickets) {
+      const s = inferWorkflowStep('TICKET', t.status, t.workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [tickets]);
+
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tickets.filter((t) => {
+      if (selectedStep !== null && inferWorkflowStep('TICKET', t.status, t.workflowStep) !== selectedStep) {
+        return false;
+      }
       if (filter === 'NEW_OPEN' && !['NEW', 'OPEN'].includes(t.status)) return false;
       if (filter === 'IN_PROGRESS' && !['IN_PROGRESS', 'IN_REVIEW'].includes(t.status)) return false;
       if (filter === 'RESOLVED' && !CLOSED_STATUSES.has(t.status)) return false;
@@ -922,7 +1025,7 @@ export function SecurityTicketingDashboard({
         .toLowerCase()
         .includes(q);
     });
-  }, [tickets, filter, search]);
+  }, [tickets, filter, search, selectedStep]);
 
   const selectedTicket = useMemo(
     () => tickets.find((t) => t.id === selectedId) ?? null,
@@ -931,6 +1034,13 @@ export function SecurityTicketingDashboard({
 
   return (
     <div className="cat-stack">
+      <WorkflowCycleStepper
+        domain="TICKET"
+        variant="board"
+        stepCounts={stepCounts}
+        selectedFilterStep={selectedStep}
+        onSelectStep={setSelectedStep}
+      />
       <div className="insight-grid">
         <div className="insight-card static-card">
           <div className="insight-icon blue">
@@ -1002,10 +1112,10 @@ export function SecurityTicketingDashboard({
           <div className="chart-box">
             <ResponsiveContainer width="100%" height={235}>
               <BarChart data={categoryChartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis dataKey="category" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                <XAxis dataKey="category" tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={DARK_TOOLTIP} />
                 <Bar dataKey="open" name="Open / Active" stackId="tkt" fill="#2866d8" />
                 <Bar dataKey="resolved" name="Resolved" stackId="tkt" fill="#29bd83" radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -1190,6 +1300,23 @@ export function SecurityTicketingDashboard({
                 <b>{selectedTicket.requester || 'bank-user@bank.local'}</b>
               </div>
             </div>
+            <WorkflowCycleStepper
+              domain="TICKET"
+              variant="interactive"
+              itemLabel={selectedTicket.recordKey}
+              currentStep={inferWorkflowStep('TICKET', selectedTicket.status, selectedTicket.workflowStep)}
+              busy={busyId === String(selectedTicket.id)}
+              onAdvanceStep={
+                onAdvanceWorkflow
+                  ? (nextStep) => onAdvanceWorkflow(selectedTicket.id, nextStep)
+                  : undefined
+              }
+              onStepTo={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow(selectedTicket.id, step)
+                  : undefined
+              }
+            />
             <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <div className="row-actions">
                 {['NEW', 'OPEN'].includes(selectedTicket.status) && (

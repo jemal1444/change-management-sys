@@ -10,16 +10,12 @@ import {
   Bug,
   CalendarClock,
   CalendarDays,
-  ChartNoAxesCombined,
   CheckCircle,
-  CheckCircle2,
   ChevronDown,
   CircleAlert,
   ClipboardCheck,
   Clock3,
   CloudCog,
-  Database,
-  FileCheck2,
   FileWarning,
   Filter,
   Flame,
@@ -37,7 +33,6 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
-  Target,
   Ticket,
   Users,
   Workflow,
@@ -49,7 +44,6 @@ import {
   DashboardCategoriesData,
   getDashboardCategories,
   getRecords,
-  getSummary,
   RecordType,
   updateRecordStatus,
   updateRiskTreatment,
@@ -65,6 +59,7 @@ import {
 } from './CategoryDashboards';
 import {
   advanceProblem,
+  advanceWorkflowStep,
   decideSecurityException,
   EnterpriseOverviewData,
   getEnterpriseOverview,
@@ -73,6 +68,7 @@ import {
   toggleAutomationRule,
   toggleReadinessGate,
   updateAuditFinding,
+  WorkflowEntityDomain,
 } from './enterpriseApi';
 import { RoadmapPhasesView } from './RoadmapPhasesView';
 import { OnPremDeploymentView } from './OnPremDeploymentView';
@@ -85,8 +81,10 @@ import {
   IntegrationsAutomationView,
   MyApprovalsView,
   ProblemRcaView,
+  SlaEscalationView,
   VulnerabilityView,
 } from './EnterpriseModules';
+import { MainCommandDashboard } from './MainCommandDashboard';
 import {
   IncidentManagementDashboard,
   PatchManagementDashboard,
@@ -210,11 +208,23 @@ const demo: WorkRecord[] = [
   },
 ];
 
+const PERSONA_ROLES = [
+  'IS Security Director',
+  'SOC Analyst',
+  'Change Manager',
+  'Risk Officer',
+  'IT Operations',
+  'Auditor',
+  'End User',
+] as const;
+
+type PersonaRole = (typeof PERSONA_ROLES)[number];
+
 const nav = [
   {
-    label: 'Dashboards',
+    label: 'Dashboards & Executive',
     items: [
-      { label: 'Overview', icon: LayoutDashboard, key: 'HOME' },
+      { label: 'Command center', icon: LayoutDashboard, key: 'HOME' },
       { label: 'Executive dashboard', icon: ShieldCheck, key: 'EXECUTIVE' },
       { label: 'SOC dashboard', icon: Flame, key: 'SOC' },
       { label: 'Change dashboard', icon: GitPullRequest, key: 'CHANGE_DASH' },
@@ -222,35 +232,41 @@ const nav = [
     ],
   },
   {
-    label: 'Program & Scope',
+    label: 'Service Operations',
     items: [
-      { label: '20-Phase roadmap', icon: Layers, key: 'ROADMAP' },
-      { label: 'Enterprise suite', icon: Boxes, key: 'ENTERPRISE_SUITE' },
-    ],
-  },
-  {
-    label: 'Workspace',
-    items: [
-      { label: 'My approvals', icon: ClipboardCheck, key: 'APPROVALS' },
-      { label: 'Change calendar', icon: CalendarClock, key: 'CALENDAR' },
-      { label: 'Identity & SoD', icon: Users, key: 'IDENTITY' },
-    ],
-  },
-  {
-    label: 'Operations',
-    items: [
-      ...modules.map((m) => ({ label: m.label, icon: m.icon, key: m.key })),
-      { label: 'Vulnerability management', icon: Bug, key: 'VULNERABILITIES' },
+      { label: 'Change management', icon: GitPullRequest, key: 'CHANGE' },
+      { label: 'Incident management', icon: AlertOctagon, key: 'INCIDENT' },
+      { label: 'Security ticketing', icon: Ticket, key: 'TICKET' },
       { label: 'Problem management', icon: GitBranch, key: 'PROBLEMS' },
+      { label: 'Change calendar', icon: CalendarClock, key: 'CALENDAR' },
+    ],
+  },
+  {
+    label: 'Governance & Risk',
+    items: [
+      { label: 'Risk management', icon: ShieldAlert, key: 'RISK' },
+      { label: 'Compliance & audit', icon: Shield, key: 'COMPLIANCE' },
+      { label: 'Audit evidence', icon: FileWarning, key: 'AUDIT' },
+      { label: 'My approvals', icon: ClipboardCheck, key: 'APPROVALS' },
+      { label: 'SLA & escalations', icon: Clock3, key: 'SLA' },
+    ],
+  },
+  {
+    label: 'Technical Security',
+    items: [
+      { label: 'Patch management', icon: PackageCheck, key: 'PATCH' },
+      { label: 'Vulnerability management', icon: Bug, key: 'VULNERABILITIES' },
+      { label: 'Asset & CMDB', icon: Boxes, key: 'ASSET' },
       { label: 'Security operations', icon: ShieldCheck, key: 'SECURITY_OPS' },
     ],
   },
   {
-    label: 'Governance',
+    label: 'Platform & Delivery',
     items: [
-      { label: 'Compliance & audit', icon: Shield, key: 'COMPLIANCE' },
-      { label: 'Audit evidence', icon: FileWarning, key: 'AUDIT' },
+      { label: 'Identity & SoD', icon: Users, key: 'IDENTITY' },
       { label: 'Integrations & SOAR', icon: CloudCog, key: 'INTEGRATIONS' },
+      { label: '20-Phase roadmap', icon: Layers, key: 'ROADMAP' },
+      { label: 'Enterprise suite', icon: Boxes, key: 'ENTERPRISE_SUITE' },
       { label: 'On-prem & live ops', icon: Server, key: 'DEPLOYMENT' },
     ],
   },
@@ -280,16 +296,16 @@ function badge(status: string) {
 
 export default function App() {
   const [active, setActive] = useState('HOME');
+  const [activePersona, setActivePersona] = useState<PersonaRole>('IS Security Director');
   const [viewRole, setViewRole] = useState<'ADMIN' | 'USER'>('ADMIN');
   const [records, setRecords] = useState<WorkRecord[]>(demo);
-  const [summary, setSummary] = useState<any>(null);
   const [dashData, setDashData] = useState<DashboardCategoriesData | null>(null);
   const [enterpriseData, setEnterpriseData] = useState<EnterpriseOverviewData | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [modal, setModal] = useState(false);
+  const [showNotif, setShowNotif] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [form, setForm] = useState({
     type: 'CHANGE' as RecordType,
@@ -318,39 +334,31 @@ export default function App() {
   );
 
   const loadWorkspaceData = useCallback(async () => {
-    setLoading(true);
     try {
-      const [p, s, d, ent] = await Promise.all([
+      const [p, d, ent] = await Promise.all([
         getRecords(current?.key, search),
-        getSummary(),
         getDashboardCategories(),
         getEnterpriseOverview(),
       ]);
       setRecords(p.content);
-      setSummary(s);
       setDashData(d);
       setEnterpriseData(ent);
       setError('');
     } catch {
       setError('Backend is not connected. Showing sample records; start the server to load live data.');
-    } finally {
-      setLoading(false);
     }
   }, [current?.key, search]);
 
   useEffect(() => {
     let live = true;
-    setLoading(true);
     Promise.all([
       getRecords(current?.key, search),
-      getSummary(),
       getDashboardCategories(),
       getEnterpriseOverview(),
     ])
-      .then(([p, s, d, ent]) => {
+      .then(([p, d, ent]) => {
         if (live) {
           setRecords(p.content);
-          setSummary(s);
           setDashData(d);
           setEnterpriseData(ent);
           setError('');
@@ -360,8 +368,7 @@ export default function App() {
         if (live) {
           setError('Backend is not connected. Showing sample records; start the server to load live data.');
         }
-      })
-      .finally(() => live && setLoading(false));
+      });
     return () => {
       live = false;
     };
@@ -450,6 +457,38 @@ export default function App() {
     }
   };
 
+  const handleAdvanceWorkflow = async (
+    domain: WorkflowEntityDomain,
+    id: string | number,
+    stepIndex: number
+  ) => {
+    setBusyId(String(id));
+    try {
+      await advanceWorkflowStep(domain, id, stepIndex);
+      await loadWorkspaceData();
+    } catch {
+      setError('Unable to update workflow stage.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSelectPersona = (persona: PersonaRole) => {
+    setActivePersona(persona);
+    if (persona === 'End User') {
+      setViewRole('USER');
+      setActive('HOME');
+      return;
+    }
+    setViewRole('ADMIN');
+    if (persona === 'SOC Analyst') setActive('SOC');
+    else if (persona === 'Change Manager') setActive('CHANGE_DASH');
+    else if (persona === 'Risk Officer') setActive('RISK_DASH');
+    else if (persona === 'IT Operations') setActive('INCIDENT');
+    else if (persona === 'Auditor') setActive('COMPLIANCE');
+    else setActive('HOME');
+  };
+
   const openCreateFor = (type: RecordType) => {
     setForm((prev) => ({ ...prev, type }));
     setModal(true);
@@ -463,6 +502,7 @@ export default function App() {
       ENTERPRISE_SUITE: 'Additional enterprise modules',
       IDENTITY: 'Identity, RBAC & SoD',
       APPROVALS: 'My approvals & workflow engine',
+      SLA: 'Shared SLA & Escalation Ladder',
       CALENDAR: 'Change calendar & blackout windows',
       VULNERABILITIES: 'Vulnerability management',
       PROBLEMS: 'Problem management',
@@ -472,7 +512,7 @@ export default function App() {
       INTEGRATIONS: 'Integrations & automation',
       DEPLOYMENT: 'On-premises deployment & live operations',
     } as Record<string, string>)[active] ||
-    'Overview';
+    'Command center';
 
   const headingTitle =
     active === 'HOME'
@@ -493,6 +533,7 @@ export default function App() {
       : 'Your requests, approvals, assigned work and service updates in one place.'
     : 'Monitor, govern and track banking technology activities across interconnected BITSCOM modules.';
 
+  const notifications = enterpriseData?.notifications || [];
   const pendingApprovalsBadge =
     enterpriseData?.myApprovals.length ??
     dashData?.change.cabPendingCount ??
@@ -555,8 +596,8 @@ export default function App() {
           <div className="profile">
             <div className="avatar">IS</div>
             <div className="profile-info">
-              <b>{viewRole === 'ADMIN' ? 'IS Security Admin' : 'Bank User'}</b>
-              <small>{viewRole === 'ADMIN' ? 'Platform Administrator' : 'Business / IT User'}</small>
+              <b>{activePersona}</b>
+              <small>{viewRole === 'ADMIN' ? 'BESPM Enterprise Role' : 'Business / IT User'}</small>
             </div>
             <ChevronDown size={16} />
           </div>
@@ -572,36 +613,28 @@ export default function App() {
             BITSCOM <span>/</span> <b>{title}</b>
           </div>
           <div className="top-actions">
-            <div className="role-switch" aria-label="Dashboard preview role">
-              <button
-                className={viewRole === 'ADMIN' ? 'selected' : ''}
-                onClick={() => {
-                  setViewRole('ADMIN');
-                  setActive('HOME');
-                }}
-              >
-                Admin
-              </button>
-              <button
-                className={viewRole === 'USER' ? 'selected' : ''}
-                onClick={() => {
-                  setViewRole('USER');
-                  setActive('HOME');
-                }}
-              >
-                End user
-              </button>
-            </div>
+            <select
+              className="role-select"
+              aria-label="Workspace role persona"
+              value={activePersona}
+              onChange={(e) => handleSelectPersona(e.target.value as PersonaRole)}
+            >
+              {PERSONA_ROLES.map((role) => (
+                <option key={role} value={role}>
+                  {role}
+                </option>
+              ))}
+            </select>
             <div className="environment">
-              <i /> {viewRole === 'ADMIN' ? 'Admin workspace' : 'User workspace'}
+              <i /> {viewRole === 'ADMIN' ? 'Production live' : 'User workspace'}
             </div>
             <button
               className="icon-btn notification"
-              onClick={() => setActive(viewRole === 'ADMIN' ? 'SOC' : 'APPROVALS')}
-              aria-label="Open alerts or approvals"
+              onClick={() => setShowNotif(true)}
+              aria-label="Open shared notification center"
             >
               <Bell size={18} />
-              <span />
+              {notifications.length > 0 && <span>{notifications.length}</span>}
             </button>
             <div className="top-avatar">IS</div>
           </div>
@@ -671,12 +704,14 @@ export default function App() {
                 onCreate={() => setModal(true)}
               />
             ) : active === 'HOME' ? (
-              <AdminDashboard
-                summary={summary}
+              <MainCommandDashboard
                 records={records}
                 dashData={dashData}
+                enterpriseData={enterpriseData}
                 setActive={setActive}
-                loading={loading}
+                onAlertAction={handleAlertAction}
+                busyId={busyId}
+                roleLabel={activePersona}
               />
             ) : active === 'EXECUTIVE' && dashData ? (
               <ExecutiveDashboard data={dashData.executive} onNavigate={setActive} />
@@ -685,6 +720,7 @@ export default function App() {
                 data={dashData.soc}
                 onAlertAction={handleAlertAction}
                 onUpdateIncidentStatus={handleUpdateIncidentStatus}
+                onAdvanceWorkflow={handleAdvanceWorkflow}
                 securityOps={
                   enterpriseData
                     ? {
@@ -714,15 +750,18 @@ export default function App() {
               <RiskDashboard
                 data={dashData.risk}
                 onUpdateTreatment={handleRiskTreatment}
+                onAdvanceWorkflow={(id, step) => handleAdvanceWorkflow('RECORD', id, step)}
                 busyId={busyId}
               />
             ) : (
-              <AdminDashboard
-                summary={summary}
+              <MainCommandDashboard
                 records={records}
                 dashData={dashData}
+                enterpriseData={enterpriseData}
                 setActive={setActive}
-                loading={loading}
+                onAlertAction={handleAlertAction}
+                busyId={busyId}
+                roleLabel={activePersona}
               />
             )
           ) : active === 'ROADMAP' && enterpriseData ? (
@@ -766,14 +805,22 @@ export default function App() {
               busyId={busyId}
               onNavigate={setActive}
             />
+          ) : active === 'SLA' ? (
+            <SlaEscalationView onNavigate={setActive} />
           ) : (active === 'CALENDAR' || active === 'CHANGE') && enterpriseData ? (
             <ChangeWorkspaceView
               data={enterpriseData}
               mode={active === 'CALENDAR' ? 'CALENDAR' : 'CHANGE'}
               onReload={loadWorkspaceData}
+              onAdvanceWorkflow={handleAdvanceWorkflow}
+              busyId={busyId}
             />
           ) : active === 'ASSET' && enterpriseData ? (
-            <CmdbDependencyView data={enterpriseData} />
+            <CmdbDependencyView
+              data={enterpriseData}
+              onAdvanceWorkflow={handleAdvanceWorkflow}
+              busyId={busyId}
+            />
           ) : active === 'VULNERABILITIES' && enterpriseData ? (
             <VulnerabilityView
               data={enterpriseData}
@@ -784,6 +831,7 @@ export default function App() {
                   'Unable to advance vulnerability remediation.'
                 )
               }
+              onAdvanceWorkflow={handleAdvanceWorkflow}
               busyId={busyId}
               onNavigate={setActive}
             />
@@ -797,6 +845,7 @@ export default function App() {
                   'Unable to advance problem RCA stage.'
                 )
               }
+              onAdvanceWorkflow={handleAdvanceWorkflow}
               busyId={busyId}
             />
           ) : (active === 'COMPLIANCE' || active === 'AUDIT') && enterpriseData ? (
@@ -809,6 +858,7 @@ export default function App() {
                   'Unable to update audit finding.'
                 )
               }
+              onAdvanceWorkflow={handleAdvanceWorkflow}
               busyId={busyId}
             />
           ) : active === 'INTEGRATIONS' && enterpriseData ? (
@@ -835,6 +885,7 @@ export default function App() {
               data={dashData.soc}
               onAlertAction={handleAlertAction}
               onUpdateIncidentStatus={handleUpdateIncidentStatus}
+              onAdvanceWorkflow={handleAdvanceWorkflow}
               securityOps={
                 enterpriseData
                   ? {
@@ -857,6 +908,7 @@ export default function App() {
             <IncidentManagementDashboard
               records={records}
               onUpdateStatus={handleUpdateIncidentStatus}
+              onAdvanceWorkflow={(id, step) => handleAdvanceWorkflow('RECORD', id, step)}
               onCreateNew={() => openCreateFor('INCIDENT')}
               onNavigate={setActive}
               busyId={busyId}
@@ -865,6 +917,7 @@ export default function App() {
             <RiskDashboard
               data={dashData.risk}
               onUpdateTreatment={handleRiskTreatment}
+              onAdvanceWorkflow={(id, step) => handleAdvanceWorkflow('RECORD', id, step)}
               onCreateRisk={() => openCreateFor('RISK')}
               busyId={busyId}
             />
@@ -872,6 +925,7 @@ export default function App() {
             <PatchManagementDashboard
               records={records}
               onUpdateStatus={handleUpdateIncidentStatus}
+              onAdvanceWorkflow={(id, step) => handleAdvanceWorkflow('RECORD', id, step)}
               onCreateNew={() => openCreateFor('PATCH')}
               busyId={busyId}
             />
@@ -879,6 +933,7 @@ export default function App() {
             <SecurityTicketingDashboard
               records={records}
               onUpdateStatus={handleUpdateIncidentStatus}
+              onAdvanceWorkflow={(id, step) => handleAdvanceWorkflow('RECORD', id, step)}
               onCreateNew={() => openCreateFor('TICKET')}
               busyId={busyId}
             />
@@ -1011,365 +1066,80 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {showNotif && (
+        <div
+          className="notif-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowNotif(false)}
+        >
+          <aside className="notif-drawer" onClick={(e) => e.stopPropagation()}>
+            <div className="notif-drawer-head">
+              <div>
+                <h3>Shared Notification Center</h3>
+                <p className="cat-meta-text tabular-nums">
+                  {notifications.length} cross-module alerts, approvals &amp; SLA events
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowNotif(false)}
+                aria-label="Close notifications"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="notif-drawer-body">
+              {notifications.length ? (
+                notifications.map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className="notif-card"
+                    onClick={() => {
+                      setActive(n.target);
+                      setShowNotif(false);
+                    }}
+                  >
+                    <div className="notif-card-top">
+                      <span
+                        className={`status-pill ${
+                          n.severity === 'CRITICAL'
+                            ? 'open'
+                            : n.severity === 'HIGH'
+                            ? 'pending_approval'
+                            : 'in_progress'
+                        }`}
+                      >
+                        {n.severity}
+                      </span>
+                      <span className="record-key">{n.module}</span>
+                      <small className="cat-meta-text tabular-nums">
+                        {new Date(n.timestamp).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </small>
+                    </div>
+                    <b>{n.title}</b>
+                    <p>{n.detail}</p>
+                  </button>
+                ))
+              ) : (
+                <div className="empty-insight">
+                  No active notifications or SLA warnings.
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }
 
-function AdminDashboard({ summary, records, dashData, setActive, loading }: any) {
-  const open =
-    summary?.open ??
-    records.filter((r: WorkRecord) => !['CLOSED', 'RESOLVED', 'COMPLETED'].includes(r.status))
-      .length;
-  const critical = records.filter(
-    (r: WorkRecord) => r.priority === 'CRITICAL' && !['CLOSED', 'RESOLVED'].includes(r.status)
-  );
-  const pending = records.filter(
-    (r: WorkRecord) => r.status.includes('PENDING') || r.status === 'NEW'
-  );
-  const changes = records.filter((r: WorkRecord) => r.type === 'CHANGE');
-  const highRisk = records.filter(
-    (r: WorkRecord) => r.type === 'RISK' && ['CRITICAL', 'HIGH'].includes(r.priority)
-  );
-  const types = ['CHANGE', 'INCIDENT', 'RISK', 'PATCH', 'TICKET', 'ASSET'];
-
-  const execPrev =
-    dashData?.executive.postureTrend?.length >= 2
-      ? dashData.executive.postureTrend[dashData.executive.postureTrend.length - 2]
-      : { month: 'Oct', posture: 83 };
-
-  const categorySummaries: Record<
-    DashboardCategory,
-    { metric: string; label: string; trendPct: number; higherIsBetter: boolean; period: string }
-  > = {
-    EXECUTIVE: {
-      metric: dashData ? `${dashData.executive.postureScore}%` : '—',
-      label: dashData ? `${dashData.executive.compliancePct}% compliance` : 'Security posture',
-      trendPct: dashData ? calcPctDelta(dashData.executive.postureScore, execPrev.posture) : 0,
-      higherIsBetter: true,
-      period: `vs ${execPrev.month}`,
-    },
-    SOC: {
-      metric: dashData ? `${dashData.soc.openAlertsCount}` : `${critical.length}`,
-      label: dashData ? `MTTR ${dashData.soc.mttrMinutes}m` : 'Open alerts',
-      trendPct: dashData
-        ? calcPctDelta(dashData.soc.openAlertsCount, 6)
-        : calcPctDelta(critical.length, 4),
-      higherIsBetter: false,
-      period: 'vs prev 7d',
-    },
-    CHANGE_DASH: {
-      metric: dashData ? `${dashData.change.cabPendingCount}` : `${changes.length}`,
-      label: dashData ? `${dashData.change.upcomingCount} upcoming` : 'CAB queue',
-      trendPct: dashData
-        ? calcPctDelta(dashData.change.cabPendingCount, 4)
-        : calcPctDelta(changes.length, 5),
-      higherIsBetter: false,
-      period: 'vs last cycle',
-    },
-    RISK_DASH: {
-      metric: dashData ? `${dashData.risk.overdueCount}` : `${highRisk.length}`,
-      label: dashData ? `${dashData.risk.avgTreatmentProgress}% treated` : 'Overdue risks',
-      trendPct: dashData
-        ? calcPctDelta(dashData.risk.overdueCount, 4)
-        : calcPctDelta(highRisk.length, 6),
-      higherIsBetter: false,
-      period: 'vs last month',
-    },
-  };
-
-  return (
-    <>
-      <div className="command-banner">
-        <div className="command-copy">
-          <span className="command-kicker">
-            <span className="live-dot" /> ENTERPRISE CONTROL PLANE
-          </span>
-          <h2>Good day. Here is your bank security posture.</h2>
-          <p>
-            Prioritize exposures, unblock approvals and switch between Executive, SOC, Change and
-            Risk dashboards.
-          </p>
-          <div className="command-actions">
-            <button className="btn-light" onClick={() => setActive('EXECUTIVE')}>
-              <ShieldCheck size={15} /> Executive dashboard
-            </button>
-            <button className="btn-ghost-light" onClick={() => setActive('ROADMAP')}>
-              20-Phase roadmap <ArrowRight size={15} />
-            </button>
-          </div>
-        </div>
-        <div className="command-orbit">
-          <div className="orbit-ring orbit-one" />
-          <div className="orbit-ring orbit-two" />
-          <div className="orbit-center">
-            <Shield size={31} />
-            <b>BITSCOM</b>
-            <small>GOVERNANCE</small>
-          </div>
-          <span className="orbit-node node-a">
-            <Activity size={14} />
-          </span>
-          <span className="orbit-node node-b">
-            <LockKeyhole size={14} />
-          </span>
-          <span className="orbit-node node-c">
-            <Database size={14} />
-          </span>
-        </div>
-      </div>
-
-      <section className="category-launch-grid" aria-label="Specialized dashboard categories">
-        {dashboardCategories.map((cat) => {
-          const summaryInfo = categorySummaries[cat.key];
-          return (
-            <button
-              key={cat.key}
-              className="category-launch-card"
-              onClick={() => setActive(cat.key)}
-            >
-              <div className="category-launch-top">
-                <span className="category-launch-icon">
-                  <cat.icon size={17} />
-                </span>
-                <strong className="tabular-nums">{summaryInfo.metric}</strong>
-              </div>
-              <b>{cat.label}</b>
-              <p>{cat.desc}</p>
-              <TrendIndicator
-                changePct={summaryInfo.trendPct}
-                higherIsBetter={summaryInfo.higherIsBetter}
-                period={summaryInfo.period}
-              />
-              <div className="category-launch-foot">
-                <span className="tabular-nums">{summaryInfo.label}</span>
-                <ArrowRight size={14} />
-              </div>
-            </button>
-          );
-        })}
-      </section>
-
-      <div className="insight-grid">
-        <Insight
-          label="Open work items"
-          value={open}
-          trendPct={calcPctDelta(open, 28)}
-          higherIsBetter={false}
-          trendPeriod="vs prev 7d"
-          detail="Across all modules"
-          icon={ClipboardCheck}
-          tone="blue"
-          onClick={() => setActive('TICKET')}
-        />
-        <Insight
-          label="Critical incidents"
-          value={critical.length}
-          trendPct={calcPctDelta(critical.length, 4)}
-          higherIsBetter={false}
-          trendPeriod="vs prev 7d"
-          detail="Requires immediate review"
-          icon={AlertOctagon}
-          tone="red"
-          onClick={() => setActive('SOC')}
-        />
-        <Insight
-          label="Awaiting action"
-          value={pending.length}
-          trendPct={calcPctDelta(pending.length, 11)}
-          higherIsBetter={false}
-          trendPeriod="vs prev 7d"
-          detail="New or pending workflow"
-          icon={Clock3}
-          tone="amber"
-          onClick={() => setActive('CHANGE_DASH')}
-        />
-        <Insight
-          label="High / critical risks"
-          value={highRisk.length}
-          trendPct={calcPctDelta(highRisk.length, 7)}
-          higherIsBetter={false}
-          trendPeriod="vs last month"
-          detail="Open risk exposure"
-          icon={ShieldAlert}
-          tone="purple"
-          onClick={() => setActive('RISK_DASH')}
-        />
-      </div>
-
-      <div className="admin-grid">
-        <section className="panel intelligence-panel">
-          <div className="panel-head">
-            <div>
-              <h3>
-                <ChartNoAxesCombined size={16} /> Operational intelligence
-              </h3>
-              <p>Workload and outstanding records by control domain</p>
-            </div>
-            <span className="data-tag">{loading ? 'SYNCING' : 'LIVE DATA'}</span>
-          </div>
-          <div className="domain-list">
-            {types.map((type, i) => {
-              const m = modules.find((x) => x.key === type)!;
-              const count =
-                summary?.byType?.[type] ??
-                records.filter((r: WorkRecord) => r.type === type).length;
-              const Icon = m.icon;
-              const max = Math.max(
-                1,
-                ...types.map(
-                  (t) =>
-                    summary?.byType?.[t] ??
-                    records.filter((r: WorkRecord) => r.type === t).length
-                )
-              );
-              return (
-                <button className="domain-row" key={type} onClick={() => setActive(type)}>
-                  <span className={`domain-icon d${i}`}>
-                    <Icon size={17} />
-                  </span>
-                  <span className="domain-meta">
-                    <b>{m.label}</b>
-                    <small>{m.sub}</small>
-                    <i>
-                      <em style={{ width: `${Math.max(4, (count / max) * 100)}%` }} />
-                    </i>
-                  </span>
-                  <strong className="tabular-nums">{count}</strong>
-                  <ArrowUpRight size={14} />
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="panel attention-panel">
-          <div className="panel-head">
-            <div>
-              <h3>
-                <Target size={16} /> Attention required
-              </h3>
-              <p>Items that may need management intervention</p>
-            </div>
-            <span className="attention-count tabular-nums">
-              {critical.length + pending.length + highRisk.length}
-            </span>
-          </div>
-          <div className="attention-list">
-            {critical.slice(0, 2).map((r: WorkRecord) => (
-              <Attention
-                key={r.id}
-                tone="red"
-                title={r.title}
-                meta={`${r.recordKey} · Critical incident`}
-                onClick={() => setActive('SOC')}
-              />
-            ))}
-            {pending.slice(0, 2).map((r: WorkRecord) => (
-              <Attention
-                key={r.id}
-                tone="amber"
-                title={r.title}
-                meta={`${r.recordKey} · ${badge(r.status)}`}
-                onClick={() => setActive(r.type)}
-              />
-            ))}
-            {highRisk.slice(0, 1).map((r: WorkRecord) => (
-              <Attention
-                key={r.id}
-                tone="purple"
-                title={r.title}
-                meta={`${r.recordKey} · High risk`}
-                onClick={() => setActive('RISK_DASH')}
-              />
-            ))}
-            {!critical.length && !pending.length && !highRisk.length && (
-              <div className="empty-insight">
-                <CheckCircle2 size={22} /> No urgent items in the currently loaded records.
-              </div>
-            )}
-          </div>
-          <button className="panel-link" onClick={() => setActive('CHANGE_DASH')}>
-            Go to CAB &amp; action center <ArrowRight size={14} />
-          </button>
-        </section>
-      </div>
-
-      <div className="admin-grid second-row">
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h3>
-                <GitPullRequest size={16} /> Change governance
-              </h3>
-              <p>Change records currently in the workspace</p>
-            </div>
-            <button className="text-btn" onClick={() => setActive('CHANGE_DASH')}>
-              Open Change dashboard <ArrowUpRight size={14} />
-            </button>
-          </div>
-          <div className="change-metrics">
-            <div>
-              <b className="tabular-nums">{changes.length}</b>
-              <small>Total loaded changes</small>
-            </div>
-            <div>
-              <b className="tabular-nums">
-                {changes.filter((r: WorkRecord) => r.status.includes('PENDING')).length}
-              </b>
-              <small>Pending approval</small>
-            </div>
-            <div>
-              <b className="tabular-nums">
-                {
-                  changes.filter(
-                    (r: WorkRecord) => r.priority === 'CRITICAL' || r.priority === 'HIGH'
-                  ).length
-                }
-              </b>
-              <small>High priority</small>
-            </div>
-          </div>
-          <div className="governance-note">
-            <Shield size={16} />
-            <span>
-              Require impact assessment, security review, authorized approval and
-              post-implementation verification for critical production changes.
-            </span>
-          </div>
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h3>
-                <FileCheck2 size={16} /> Governance health
-              </h3>
-              <p>Operational control checkpoints</p>
-            </div>
-          </div>
-          <div className="control-checks">
-            <Control label="Approval workflow" value="Configured" />
-            <Control label="Audit history" value="Enabled" />
-            <Control label="Role enforcement" value="Verify in production" warn />
-            <Control label="Evidence retention" value="Configure policy" warn />
-          </div>
-        </section>
-      </div>
-
-      <section className="panel table-panel">
-        <div className="panel-head">
-          <div>
-            <h3>Latest operational activity</h3>
-            <p>Recent work requiring visibility across technology teams</p>
-          </div>
-          <button className="text-btn" onClick={() => setActive('TICKET')}>
-            View work queue <ArrowUpRight size={14} />
-          </button>
-        </div>
-        <RecordTable records={records.slice(0, 6)} onSelect={(r: WorkRecord) => setActive(r.type)} />
-      </section>
-    </>
-  );
-}
 
 function UserDashboard({ records, setActive, onCreate }: any) {
   const myRecords = records.filter(
@@ -1569,31 +1339,6 @@ function Insight({
   );
 }
 
-function Attention({ tone, title, meta, onClick }: any) {
-  return (
-    <button className="attention-row" onClick={onClick}>
-      <span className={`attention-icon ${tone}`}>
-        <CircleAlert size={15} />
-      </span>
-      <span>
-        <b>{title}</b>
-        <small>{meta}</small>
-      </span>
-      <ArrowUpRight size={14} />
-    </button>
-  );
-}
-
-function Control({ label, value, warn }: any) {
-  return (
-    <div className="control-row">
-      <span>{label}</span>
-      <b className={warn ? 'warn-text' : ''}>
-        {warn ? <CircleAlert size={13} /> : <CheckCircle2 size={13} />} {value}
-      </b>
-    </div>
-  );
-}
 
 function QuickAction({ icon: Icon, title, desc, onClick }: any) {
   return (

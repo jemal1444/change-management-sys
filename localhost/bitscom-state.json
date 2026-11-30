@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "savedAt": "2026-11-30T05:56:08.341Z",
+  "savedAt": "2026-11-30T06:45:34.270Z",
   "nextRecordId": 39,
   "records": [
     {
@@ -92,8 +92,9 @@
       "requester": "payments-ops@bank.local",
       "dueDate": "2026-12-02T05:33:30.435Z",
       "createdAt": "2026-11-30T02:33:30.435Z",
-      "updatedAt": "2026-11-30T02:33:30.435Z",
-      "version": 0
+      "updatedAt": "2026-11-30T06:45:34.171Z",
+      "version": 3,
+      "workflowStep": 3
     },
     {
       "id": 6,
@@ -781,7 +782,8 @@
       "implementationResult": null,
       "postReview": null,
       "createdAt": "2026-11-29T11:33:30.435Z",
-      "updatedAt": "2026-11-30T03:33:30.435Z"
+      "updatedAt": "2026-11-30T06:45:34.182Z",
+      "workflowStep": 4
     },
     {
       "id": "22222222-2222-4222-8222-222222222222",
@@ -1075,7 +1077,8 @@
       "service": "Identity & IAM",
       "status": "UNACKNOWLEDGED",
       "mttdMinutes": 3,
-      "detectedAt": "2026-11-30T05:15:30.436Z"
+      "detectedAt": "2026-11-30T05:15:30.436Z",
+      "workflowStep": 5
     },
     {
       "id": "ALT-9038",
@@ -1230,13 +1233,14 @@
       "service": "Core Banking",
       "internetExposed": false,
       "exploitability": "HIGH (PoC available)",
-      "status": "REMEDIATION_IN_PROGRESS",
+      "status": "OPEN",
       "slaDaysRemaining": 3,
       "linkedTicket": "SEC-2026-00112",
       "linkedPatch": "PAT-2026-00028",
       "linkedChange": "CHG-2026-A1B2C3D4",
       "linkedRisk": "RSK-2026-00067",
-      "owner": "Database Operations"
+      "owner": "Database Operations",
+      "workflowStep": 7
     },
     {
       "id": "VUL-2026-0045",
@@ -1339,12 +1343,13 @@
         "INC-2026-00063",
         "INC-2026-00041"
       ],
-      "status": "KNOWN_ERROR",
+      "status": "RCA_IN_PROGRESS",
       "rootCauseSummary": "Envoy upstream keepalive timeout exceeded Oracle connection pool recycle interval under >7,500 RPS burst.",
       "fiveWhys": "1) API p99 spiked -> 2) Upstream threads blocked -> 3) Pool exhausted -> 4) Stale keepalive sockets -> 5) Asymmetric timeout config between Envoy and K8s HPA.",
       "workaround": "Trigger temporary HPA min-replicas boost from 12 to 24 pods prior to salary-day peak.",
       "linkedChange": "CHG-2026-C8D1024A",
-      "owner": "Platform SRE"
+      "owner": "Platform SRE",
+      "workflowStep": 6
     },
     {
       "id": "PRB-2026-0015",
@@ -1399,9 +1404,10 @@
       "severity": "HIGH",
       "owner": "IAM Engineering",
       "targetDate": "2026-12-15",
-      "status": "IN_PROGRESS",
+      "status": "OPEN",
       "evidenceRef": "EVD-IAM-2026-08",
-      "cap": "Onboard batch accounts to CyberArk Dual-Account rotation via CHG-2026-D9F3187C."
+      "cap": "Onboard batch accounts to CyberArk Dual-Account rotation via CHG-2026-D9F3187C.",
+      "workflowStep": 8
     },
     {
       "id": "AUD-2026-022",

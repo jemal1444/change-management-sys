@@ -1693,6 +1693,8 @@ app.post('/api/v1/records', (req, res) => {
     owner: body.owner ?? null,
     requester: body.requester ?? null,
     dueDate: body.dueDate ?? null,
+    category: body.category ?? null,
+    workflowStep: Number.isFinite(Number(body.workflowStep)) ? Number(body.workflowStep) : 1,
     createdAt,
     updatedAt: createdAt,
     version: 0,
@@ -1728,6 +1730,8 @@ app.put('/api/v1/records/:id', (req, res) => {
   found.owner = body.owner ?? found.owner;
   found.requester = body.requester ?? found.requester;
   found.dueDate = body.dueDate ?? found.dueDate;
+  if (body.category !== undefined) found.category = body.category;
+  if (Number.isFinite(Number(body.workflowStep))) found.workflowStep = Number(body.workflowStep);
   found.updatedAt = nowIso();
   found.version += 1;
   res.json(found);
@@ -2601,6 +2605,64 @@ function buildEnterpriseOverview() {
     enterpriseModules: enterpriseAdditionalModules,
     certificates: certificateRecords,
     securityExceptions,
+    notifications: [
+      ...records
+        .filter((r) => r.type === 'INCIDENT' && r.priority === 'CRITICAL' && !CLOSED_STATUSES.has(r.status))
+        .slice(0, 3)
+        .map((r) => ({
+          id: `NTF-INC-${r.id}`,
+          severity: 'CRITICAL',
+          module: 'Incident Management',
+          target: 'INCIDENT',
+          title: `${r.recordKey} Critical incident active`,
+          detail: `${r.title} (${r.affectedAsset || r.service || 'Core'})`,
+          timestamp: r.updatedAt,
+        })),
+      ...cabQueue.slice(0, 2).map((c) => ({
+        id: `NTF-CAB-${c.id}`,
+        severity: 'HIGH',
+        module: 'Change Management',
+        target: 'CHANGE',
+        title: `${c.changeKey} Awaiting ${c.nextStage || 'CAB'} approval`,
+        detail: c.title,
+        timestamp: c.updatedAt || nowIso(),
+      })),
+      ...records
+        .filter((r) => r.type === 'RISK' && r.dueDate && !CLOSED_STATUSES.has(r.status) && new Date(r.dueDate).getTime() < Date.now())
+        .slice(0, 2)
+        .map((r) => ({
+          id: `NTF-RSK-${r.id}`,
+          severity: 'HIGH',
+          module: 'Risk Management',
+          target: 'RISK',
+          title: `${r.recordKey} Risk treatment overdue`,
+          detail: r.title,
+          timestamp: r.updatedAt,
+        })),
+      ...vulnerabilities
+        .filter((v) => v.status !== 'VERIFIED_CLOSED' && v.slaDaysRemaining < 0)
+        .slice(0, 2)
+        .map((v) => ({
+          id: `NTF-VUL-${v.id}`,
+          severity: 'CRITICAL',
+          module: 'Vulnerability Management',
+          target: 'VULNERABILITIES',
+          title: `${v.cve} Remediation SLA overdue`,
+          detail: `${v.asset} · CVSS ${v.cvss}`,
+          timestamp: nowIso(),
+        })),
+      ...securityExceptions
+        .filter((e) => e.status === 'PENDING_APPROVAL')
+        .map((e) => ({
+          id: `NTF-EXC-${e.id}`,
+          severity: 'MEDIUM',
+          module: 'Security Ticketing',
+          target: 'APPROVALS',
+          title: `${e.id} Security exception pending approval`,
+          detail: `${e.title} · Expires ${e.expiryDate}`,
+          timestamp: nowIso(),
+        })),
+    ],
   };
 }
 
@@ -2691,6 +2753,115 @@ app.post('/api/v1/enterprise/automations/:id/run', (req, res) => {
   rule.executionsCount += 1;
   rule.lastTriggered = 'Just now';
   res.json(rule);
+});
+
+app.post('/api/v1/workflow/advance', (req, res) => {
+  const domain = String(req.body?.domain || '').toUpperCase();
+  const rawId = req.body?.id;
+  const stepIndex = Number(req.body?.stepIndex);
+  const explicitStatus = req.body?.status ? String(req.body.status).toUpperCase() : null;
+
+  if (!domain || rawId === undefined || !Number.isFinite(stepIndex) || stepIndex < 1) {
+    return res.status(400).json({ error: 'domain, id, and valid stepIndex are required.' });
+  }
+
+  if (domain === 'RECORD') {
+    const found = records.find((r) => r.id === Number(rawId));
+    if (!found) return res.status(404).json({ error: 'Record not found' });
+    found.workflowStep = stepIndex;
+    if (explicitStatus) {
+      found.status = explicitStatus;
+    } else if (stepIndex >= 14) {
+      found.status = 'RESOLVED';
+    } else if (stepIndex >= 11 && found.type === 'INCIDENT') {
+      found.status = 'IN_REVIEW';
+    } else if (stepIndex >= 7) {
+      found.status = found.type === 'PATCH' && stepIndex === 8 ? 'PENDING_APPROVAL' : 'IN_PROGRESS';
+    } else if (stepIndex >= 4) {
+      found.status = 'OPEN';
+    }
+    if (found.type === 'RISK') {
+      found.treatmentProgress = Math.min(100, Math.max(found.treatmentProgress || 25, Math.round((stepIndex / 14) * 100)));
+    }
+    if (found.type === 'PATCH') {
+      found.compliancePct = Math.min(100, Math.max(found.compliancePct || 35, Math.round((stepIndex / 14) * 100)));
+    }
+    found.updatedAt = nowIso();
+    found.version += 1;
+    return res.json(found);
+  }
+
+  if (domain === 'CHANGE') {
+    const chg = changes.find((c) => c.id === String(rawId) || c.changeKey === String(rawId));
+    if (!chg) return res.status(404).json({ error: 'Change not found' });
+    chg.workflowStep = stepIndex;
+    if (explicitStatus) chg.status = explicitStatus;
+    else if (stepIndex >= 14) chg.status = 'COMPLETED';
+    else if (stepIndex === 12) chg.status = 'VERIFYING';
+    else if (stepIndex === 11) chg.status = 'IMPLEMENTING';
+    else if (stepIndex === 10) chg.status = 'SCHEDULED';
+    else if (stepIndex === 9) chg.status = 'APPROVED';
+    else if (stepIndex >= 8) chg.status = 'PENDING_APPROVAL';
+    else if (stepIndex >= 4) chg.status = 'ASSESSMENT_IN_PROGRESS';
+    chg.updatedAt = nowIso();
+    return res.json(chg);
+  }
+
+  if (domain === 'ASSET') {
+    const asset = cmdbAssets.find((a) => a.assetId === String(rawId));
+    if (!asset) return res.status(404).json({ error: 'CMDB asset not found' });
+    asset.workflowStep = stepIndex;
+    if (stepIndex >= 14) asset.lifecycleState = 'DECOMMISSIONED';
+    else if (stepIndex >= 12) asset.lifecycleState = 'MAINTENANCE';
+    else if (stepIndex >= 8) asset.lifecycleState = 'OPERATIONAL';
+    else asset.lifecycleState = 'BASELINE';
+    return res.json(asset);
+  }
+
+  if (domain === 'VULNERABILITY') {
+    const vuln = vulnerabilities.find((v) => v.id === String(rawId));
+    if (!vuln) return res.status(404).json({ error: 'Vulnerability not found' });
+    vuln.workflowStep = stepIndex;
+    if (stepIndex >= 13) vuln.status = 'VERIFIED_CLOSED';
+    else if (stepIndex >= 11) vuln.status = 'RETESTING';
+    else if (stepIndex === 10) vuln.status = 'CHANGE_PENDING_CAB';
+    else if (stepIndex >= 8) vuln.status = 'REMEDIATION_IN_PROGRESS';
+    else vuln.status = 'OPEN';
+    return res.json(vuln);
+  }
+
+  if (domain === 'PROBLEM') {
+    const prb = problems.find((p) => p.id === String(rawId));
+    if (!prb) return res.status(404).json({ error: 'Problem not found' });
+    prb.workflowStep = stepIndex;
+    if (stepIndex >= 14) prb.status = 'CLOSED';
+    else if (stepIndex >= 9) prb.status = 'PERMANENT_FIX_SCHEDULED';
+    else if (stepIndex >= 7) prb.status = 'KNOWN_ERROR';
+    else prb.status = 'RCA_IN_PROGRESS';
+    return res.json(prb);
+  }
+
+  if (domain === 'FINDING') {
+    const finding = auditFindings.find((f) => f.id === String(rawId));
+    if (!finding) return res.status(404).json({ error: 'Audit finding not found' });
+    finding.workflowStep = stepIndex;
+    if (stepIndex >= 13) finding.status = 'VERIFIED';
+    else if (stepIndex >= 10) finding.status = 'IN_PROGRESS';
+    else finding.status = 'OPEN';
+    return res.json(finding);
+  }
+
+  if (domain === 'ALERT') {
+    const alert = socAlerts.find((a) => a.id === String(rawId));
+    if (!alert) return res.status(404).json({ error: 'SOC alert not found' });
+    alert.workflowStep = stepIndex;
+    if (stepIndex >= 9) alert.status = 'CONTAINED';
+    else if (stepIndex >= 6) alert.status = 'INVESTIGATING';
+    else alert.status = 'UNACKNOWLEDGED';
+    return res.json(alert);
+  }
+
+  return res.status(400).json({ error: `Unsupported workflow domain: ${domain}` });
 });
 
 // ============================================================================

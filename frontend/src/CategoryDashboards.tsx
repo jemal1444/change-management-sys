@@ -40,7 +40,7 @@ import {
   SocAlert,
   WorkRecord,
 } from './api';
-import { AutomationRule, BankIntegration } from './enterpriseApi';
+import { AutomationRule, BankIntegration, WorkflowEntityDomain } from './enterpriseApi';
 import {
   ExposureMode,
   getRiskCoordinates,
@@ -58,6 +58,16 @@ import {
   TimeGranularity,
 } from './SocIncidentHeatmap';
 import { calcPctDelta, TrendIndicator } from './TrendIndicator';
+import { WorkflowCycleStepper } from './WorkflowCycleStepper';
+import { inferWorkflowStep } from './workflows';
+
+const DARK_TOOLTIP = {
+  backgroundColor: '#0d1523',
+  borderRadius: 8,
+  border: '1px solid #24354e',
+  fontSize: 11,
+  color: '#e2e8f0',
+};
 
 export type DashboardCategory = 'EXECUTIVE' | 'SOC' | 'CHANGE_DASH' | 'RISK_DASH';
 
@@ -189,17 +199,10 @@ export function ExecutiveDashboard({
                     <stop offset="95%" stopColor="#29bd83" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <YAxis domain={[50, 100]} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: 8,
-                    border: '1px solid #dfe6ef',
-                    fontSize: 11,
-                    boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)',
-                  }}
-                />
+                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <YAxis domain={[50, 100]} tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={DARK_TOOLTIP} />
                 <Area
                   type="monotone"
                   dataKey="posture"
@@ -353,6 +356,7 @@ export function SocDashboard({
   data,
   onAlertAction,
   onUpdateIncidentStatus,
+  onAdvanceWorkflow,
   securityOps,
   onRunAutomation,
   busyId,
@@ -361,6 +365,7 @@ export function SocDashboard({
   data: DashboardCategoriesData['soc'];
   onAlertAction: (id: string, action: 'ACKNOWLEDGE' | 'CONTAIN' | 'ESCALATE') => void;
   onUpdateIncidentStatus?: (incident: WorkRecord, nextStatus: string) => void;
+  onAdvanceWorkflow?: (domain: WorkflowEntityDomain, id: string | number, stepIndex: number) => Promise<void>;
   securityOps?: {
     integrations: BankIntegration[];
     automationRules: AutomationRule[];
@@ -370,6 +375,8 @@ export function SocDashboard({
   onNavigate: (target: string) => void;
 }) {
   const [alertFilter, setAlertFilter] = useState<'ALL' | 'UNACKNOWLEDGED' | 'INVESTIGATING' | 'CONTAINED'>('ALL');
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
+  const [selectedAlertId, setSelectedAlertId] = useState<string | null>(null);
   const [granularity, setGranularity] = useState<TimeGranularity>('SHIFT_4H');
   const [incidentScope, setIncidentScope] = useState<IncidentScope>('ALL');
   const [heatmapSelection, setHeatmapSelection] = useState<SocHeatmapSelection>(null);
@@ -379,10 +386,29 @@ export function SocDashboard({
     selectedIncidentId: number;
   } | null>(null);
 
+  const alertStepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const a of data.alerts) {
+      const s = inferWorkflowStep('SECURITY_OPS', a.status, a.workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [data.alerts]);
+
   const filteredAlerts = useMemo(() => {
-    if (alertFilter === 'ALL') return data.alerts;
-    return data.alerts.filter((a) => a.status === alertFilter);
-  }, [data.alerts, alertFilter]);
+    return data.alerts.filter((a) => {
+      if (selectedStep !== null && inferWorkflowStep('SECURITY_OPS', a.status, a.workflowStep) !== selectedStep) {
+        return false;
+      }
+      if (alertFilter !== 'ALL' && a.status !== alertFilter) return false;
+      return true;
+    });
+  }, [data.alerts, alertFilter, selectedStep]);
+
+  const activeAlertModal = useMemo(
+    () => data.alerts.find((a) => a.id === selectedAlertId) ?? null,
+    [data.alerts, selectedAlertId]
+  );
 
   const visibleIncidents = useMemo(() => {
     const base =
@@ -425,6 +451,13 @@ export function SocDashboard({
 
   return (
     <div className="cat-stack">
+      <WorkflowCycleStepper
+        domain="SECURITY_OPS"
+        variant="board"
+        stepCounts={alertStepCounts}
+        selectedFilterStep={selectedStep}
+        onSelectStep={setSelectedStep}
+      />
       <div className="insight-grid">
         <div className="insight-card static-card">
           <div className="insight-icon red">
@@ -522,16 +555,10 @@ export function SocDashboard({
           <div className="chart-box">
             <ResponsiveContainer width="100%" height={235}>
               <BarChart data={data.responseTrend} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: 8,
-                    border: '1px solid #dfe6ef',
-                    fontSize: 11,
-                  }}
-                />
+                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6e829e' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={DARK_TOOLTIP} />
                 <Bar dataKey="critical" name="Critical" stackId="sev" fill="#df6269" radius={[0, 0, 0, 0]} />
                 <Bar dataKey="high" name="High" stackId="sev" fill="#e6a34e" radius={[0, 0, 0, 0]} />
                 <Bar dataKey="medium" name="Medium" stackId="sev" fill="#5282ca" radius={[4, 4, 0, 0]} />
@@ -766,7 +793,7 @@ export function SocDashboard({
             <tbody>
               {filteredAlerts.length ? (
                 filteredAlerts.map((alert: SocAlert) => (
-                  <tr key={alert.id}>
+                  <tr key={alert.id} onClick={() => setSelectedAlertId(alert.id)}>
                     <td>
                       <b className="record-key tabular-nums">{alert.id}</b>
                       <small className="tabular-nums">MTTD {alert.mttdMinutes}m</small>
@@ -791,7 +818,7 @@ export function SocDashboard({
                       </span>
                     </td>
                     <td className="tabular-nums">{formatAge(alert.detectedAt)}</td>
-                    <td>
+                    <td onClick={(e) => e.stopPropagation()}>
                       <div className="row-actions">
                         {alert.status === 'UNACKNOWLEDGED' && (
                           <button
@@ -1051,6 +1078,24 @@ export function SocDashboard({
                   </div>
                 </div>
 
+                <WorkflowCycleStepper
+                  domain="INCIDENT"
+                  variant="interactive"
+                  itemLabel={activeModalIncident.recordKey}
+                  currentStep={inferWorkflowStep('INCIDENT', activeModalIncident.status, activeModalIncident.workflowStep)}
+                  busy={busyId === String(activeModalIncident.id)}
+                  onAdvanceStep={
+                    onAdvanceWorkflow
+                      ? (nextStep) => onAdvanceWorkflow('RECORD', activeModalIncident.id, nextStep)
+                      : undefined
+                  }
+                  onStepTo={
+                    onAdvanceWorkflow
+                      ? (step) => onAdvanceWorkflow('RECORD', activeModalIncident.id, step)
+                      : undefined
+                  }
+                />
+
                 <div className="modal-actions risk-modal-actions">
                   <button
                     type="button"
@@ -1075,6 +1120,81 @@ export function SocDashboard({
                     )}
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeAlertModal && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setSelectedAlertId(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <div className="risk-modal-kicker">
+                  <span className="record-key tabular-nums">{activeAlertModal.id}</span>
+                  <span className={`status-pill ${activeAlertModal.status.toLowerCase()}`}>
+                    {formatLabel(activeAlertModal.status)}
+                  </span>
+                </div>
+                <h2>{activeAlertModal.rule}</h2>
+                <p>
+                  {activeAlertModal.source} · {activeAlertModal.asset} · {activeAlertModal.service}
+                </p>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setSelectedAlertId(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <WorkflowCycleStepper
+              domain="SECURITY_OPS"
+              variant="interactive"
+              itemLabel={activeAlertModal.id}
+              currentStep={inferWorkflowStep('SECURITY_OPS', activeAlertModal.status, activeAlertModal.workflowStep)}
+              busy={busyId === activeAlertModal.id}
+              onAdvanceStep={
+                onAdvanceWorkflow
+                  ? (nextStep) => onAdvanceWorkflow('ALERT', activeAlertModal.id, nextStep)
+                  : undefined
+              }
+              onStepTo={
+                onAdvanceWorkflow
+                  ? (step) => onAdvanceWorkflow('ALERT', activeAlertModal.id, step)
+                  : undefined
+              }
+            />
+            <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <div className="row-actions">
+                {activeAlertModal.status === 'UNACKNOWLEDGED' && (
+                  <button
+                    className="btn-inline"
+                    disabled={busyId === activeAlertModal.id}
+                    onClick={() => onAlertAction(activeAlertModal.id, 'ACKNOWLEDGE')}
+                  >
+                    Acknowledge
+                  </button>
+                )}
+                {activeAlertModal.status !== 'CONTAINED' && (
+                  <button
+                    className="btn-inline primary"
+                    disabled={busyId === activeAlertModal.id}
+                    onClick={() => onAlertAction(activeAlertModal.id, 'CONTAIN')}
+                  >
+                    Contain
+                  </button>
+                )}
+                {activeAlertModal.status !== 'CONTAINED' && (
+                  <button
+                    className="btn-inline danger"
+                    disabled={busyId === activeAlertModal.id}
+                    onClick={() => onAlertAction(activeAlertModal.id, 'ESCALATE')}
+                  >
+                    Escalate to Incident
+                  </button>
+                )}
+              </div>
+              <button type="button" className="btn-secondary" onClick={() => setSelectedAlertId(null)}>
+                Close
+              </button>
             </div>
           </div>
         </div>
@@ -1326,22 +1446,34 @@ export function ChangeDashboard({
 export function RiskDashboard({
   data,
   onUpdateTreatment,
+  onAdvanceWorkflow,
   onCreateRisk,
   busyId,
 }: {
   data: DashboardCategoriesData['risk'];
   onUpdateTreatment: (id: number, progress: number) => void;
+  onAdvanceWorkflow?: (id: number, stepIndex: number) => Promise<void>;
   onCreateRisk?: () => void;
   busyId: string | null;
 }) {
   const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'OVERDUE' | 'ACTIVE' | 'ALL'>('ACTIVE');
+  const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [exposureMode, setExposureMode] = useState<ExposureMode>('INHERENT');
   const [heatmapSelection, setHeatmapSelection] = useState<HeatmapSelection>(null);
   const [cellModal, setCellModal] = useState<{
     context: HeatmapCellContext;
     selectedRiskId: number;
   } | null>(null);
+
+  const stepCounts = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const r of data.risks) {
+      const s = inferWorkflowStep('RISK', r.status, r.workflowStep);
+      counts[s] = (counts[s] || 0) + 1;
+    }
+    return counts;
+  }, [data.risks]);
 
   const modalBandRisks = useMemo(() => {
     if (!cellModal) return [];
@@ -1357,6 +1489,9 @@ export function RiskDashboard({
   const visibleRisks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.risks.filter((r) => {
+      if (selectedStep !== null && inferWorkflowStep('RISK', r.status, r.workflowStep) !== selectedStep) {
+        return false;
+      }
       if (q) {
         const match = `${r.recordKey} ${r.title} ${r.service || ''} ${r.owner || ''} ${r.affectedAsset || ''}`
           .toLowerCase()
@@ -1378,10 +1513,17 @@ export function RiskDashboard({
       if (filterMode === 'ACTIVE') return !['CLOSED', 'RESOLVED', 'REJECTED'].includes(r.status);
       return true;
     });
-  }, [data.risks, filterMode, heatmapSelection, search]);
+  }, [data.risks, filterMode, heatmapSelection, search, selectedStep]);
 
   return (
     <div className="cat-stack">
+      <WorkflowCycleStepper
+        domain="RISK"
+        variant="board"
+        stepCounts={stepCounts}
+        selectedFilterStep={selectedStep}
+        onSelectStep={setSelectedStep}
+      />
       <div className="insight-grid">
         <div className="insight-card static-card">
           <div className="insight-icon purple">
@@ -1836,6 +1978,24 @@ export function RiskDashboard({
                     />
                   </div>
                 </div>
+
+                <WorkflowCycleStepper
+                  domain="RISK"
+                  variant="interactive"
+                  itemLabel={activeModalRisk.recordKey}
+                  currentStep={inferWorkflowStep('RISK', activeModalRisk.status, activeModalRisk.workflowStep)}
+                  busy={busyId === String(activeModalRisk.id)}
+                  onAdvanceStep={
+                    onAdvanceWorkflow
+                      ? (nextStep) => onAdvanceWorkflow(activeModalRisk.id, nextStep)
+                      : undefined
+                  }
+                  onStepTo={
+                    onAdvanceWorkflow
+                      ? (step) => onAdvanceWorkflow(activeModalRisk.id, step)
+                      : undefined
+                  }
+                />
 
                 <div className="modal-actions risk-modal-actions">
                   {(activeModalRisk.treatmentProgress ?? 40) < 100 ? (

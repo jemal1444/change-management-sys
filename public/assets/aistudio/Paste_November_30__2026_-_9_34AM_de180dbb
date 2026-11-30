@@ -1,0 +1,4149 @@
+
+give me dashboard and with full cycles for each--Change Management
+
+
+Incident Management
+
+
+Risk Management
+
+
+Patch Management
+
+
+Security Ticketing
+
+
+Asset & CMDB
+
+
+Vulnerability Management
+
+
+Compliance & Audit
+
+
+Problem Management
+
+
+Security Operations
+…
+Bank Enterprise Security Management Platform (BESPM)
+Enterprise Dashboard + Full Lifecycle Workflow for 10 Core Modules
+
+Your platform should be designed as a unified Bank Information Security Management platform, not as 10 isolated dashboards. Each module should have its own complete lifecycle, workflow engine, SLA monitoring, approvals, audit trail, evidence management, notifications and analytics, while sharing a central CMDB, identity system and risk engine.
+
+The dashboard should provide an executive-level overview, a security management operational workspace, and dedicated full-cycle workspaces for each module.
+
+1. Unified Enterprise Security Dashboard
+Main dashboard for the IS Security Director, Security Officers, Administrators, IT Managers, auditors and end users.
+
+Akhilesh P. Profile | Freelancer
+
+Cybersecurity Neutral Bay | Sydney | OnIT Solutions
+
+Company: Swimlane / Product: Swimlane Turbine - Cybersecurity Excellence Awards
+
+1.1 Main Dashboard Layout
+Security Risk Exposure
+72.4 / 100
+Enterprise risk index
+
+Open Security Incidents
+24
+Active incident queue
+
+Pending Changes
+18
+Review and approval queue
+
+Critical Vulnerabilities
+31
+Unresolved critical findings
+
+Patch Compliance
+87.6%
+Applicable systems assessed
+
+Audit Findings
+12
+Open findings and actions
+
+Illustrative dashboard values, not actual bank data.
+
+1.2 Dashboard Components
+Dashboard component
+
+Purpose
+
+Security Executive Overview
+
+Bank-wide security posture, KPIs, risk exposure and trends
+
+Operational Work Queue
+
+All pending tasks, approvals, assignments and overdue items
+
+Threat & Incident Overview
+
+Major incidents, active threats and security alerts
+
+Change & Release Overview
+
+Pending, approved, scheduled, rejected and failed changes
+
+Risk & Vulnerability Overview
+
+Risk register, CVEs, risk scores and mitigation status
+
+Patch & Asset Overview
+
+Patch status, inventory, asset health and unsupported systems
+
+Compliance & Audit Overview
+
+Compliance scores, audit findings, evidence and remediation
+
+Problem & RCA Overview
+
+Recurring incidents, root cause investigations and known errors
+
+Security Operations
+
+SOC alerts, event monitoring, detection, escalation and response
+
+AI Security Assistant
+
+Contextual intelligence, prioritization, investigation support and reporting
+
+1.3 Enterprise Dashboard Sections
+CISO Dashboard - ServiceNow Store
+
+Optimizing Threat Response with ServiceNow SecOps
+
+Newsroom | Business Wire
+
+The dashboard should contain:
+
+Top KPI Cards — security metrics, counts, severity and trends.
+
+Security Risk Heatmap — risk distribution by system, department and domain.
+
+Incident Trend Chart — incidents by severity, category and month.
+
+Change Calendar — planned maintenance, release schedules and blackout periods.
+
+Patch Compliance Chart — compliance by OS, server, endpoint and application.
+
+Vulnerability Exposure Chart — severity, age, affected assets and remediation progress.
+
+Security SLA Monitoring — response, approval, remediation and resolution SLA.
+
+Risk Matrix — likelihood against impact.
+
+Audit Remediation Tracker — open, overdue, closed and verified actions.
+
+Security Work Queue — tasks assigned to logged-in users.
+
+Security Operations Feed — recent events, alerts, escalations and decisions.
+
+Approval Center — approvals pending from the current user.
+
+AI Insights — suggested priorities and correlations, subject to validation.
+
+2. Complete Platform Navigation & Dashboard Structure
+Recommended enterprise navigation menu for your banking IS Security Management System.
+
+Executive Dashboard
+
+SERVICE OPERATIONS
+
+Change Management
+
+Incident Management
+
+Security Ticketing
+
+Problem Management
+
+GOVERNANCE & RISK
+
+Risk Management
+
+Compliance & Audit
+
+TECHNICAL SECURITY
+
+Patch Management
+
+Vulnerability Management
+
+Asset & CMDB
+
+Security Operations
+
+PLATFORM MANAGEMENT
+
+User & Role Management
+
+Workflow & Approval Engine
+
+SLA & Escalation Management
+
+Notification Center
+
+Reports & Analytics
+
+Configuration & Administration
+
+3. Change Management — Complete Lifecycle
+Why Many CABs Struggle — and the Metrics That Can Fix Them | by Soumaya Jerbi, PhD | ServiceNow certifications & Platform Best Practices | Medium
+
+Docs | ServiceNow
+
+Calendar functional areas - BMC Documentation
+
+Objective: Control, assess, authorize, execute and verify all IT and security changes affecting the bank.
+
+3.1 Change Management Dashboard
+KPI
+
+Description
+
+Total Change Requests
+
+All registered changes
+
+Pending Review
+
+Awaiting technical or security assessment
+
+Pending Approval
+
+Awaiting authorized approval
+
+Scheduled Changes
+
+Changes scheduled for execution
+
+Changes in Progress
+
+Currently being implemented
+
+Successful Changes
+
+Verified successful implementations
+
+Failed Changes
+
+Failed implementations
+
+Rolled Back Changes
+
+Changes reverted
+
+Emergency Changes
+
+Emergency change requests
+
+Change Success Rate
+
+Successful versus completed changes
+
+Change-Related Incidents
+
+Incidents resulting from changes
+
+Unauthorized Changes
+
+Changes identified without proper authorization
+
+3.2 Change Request Categories
+Standard Change
+
+Normal Change
+
+Emergency Change
+
+Security Change
+
+Infrastructure Change
+
+Application Change
+
+Database Change
+
+Network Change
+
+Firewall Change
+
+Core Banking Change
+
+Digital Banking Change
+
+OS Change
+
+Patch Change
+
+Configuration Change
+
+Third-Party Change
+
+Cloud or Virtualization Change
+
+API or Integration Change
+
+SWIFT Infrastructure Change
+
+3.3 Full Change Lifecycle
+CHANGE REQUEST WORKFLOW
+
+01 — Request Initiation
+02 — Registration & Classification
+03 — Preliminary Review & Validation
+04 — Technical Assessment
+05 — Security & Risk Assessment
+06 — Business Impact Assessment
+07 — Testing & Validation Evidence
+08 — Change Approval / CAB / Emergency Authorization
+09 — Scheduling & Communication
+10 — Pre-Implementation Readiness
+11 — Implementation
+12 — Post-Implementation Validation
+13A — Successful Change
+
+Verification and closure
+
+13B — Failed Change
+
+Rollback and incident creation
+
+14 — Closure, Documentation & Lessons Learned
+3.4 Change Request Form
+Field
+
+Required
+
+Change ID
+
+Auto-generated
+
+Change Title
+
+Yes
+
+Requester
+
+Automatically captured
+
+Department
+
+Yes
+
+Change Type
+
+Yes
+
+Change Category
+
+Yes
+
+Business Service
+
+Yes
+
+Affected CI / Asset
+
+Yes
+
+Change Description
+
+Yes
+
+Business Justification
+
+Yes
+
+Technical Scope
+
+Yes
+
+Implementation Plan
+
+Yes
+
+Pre-Implementation Checklist
+
+Yes
+
+Test Plan
+
+Yes
+
+Test Results
+
+Yes
+
+Security Impact
+
+Yes
+
+Risk Assessment
+
+Yes
+
+Business Impact
+
+Yes
+
+Downtime Requirement
+
+Yes
+
+Planned Start & End
+
+Yes
+
+Rollback Plan
+
+Yes
+
+Rollback Trigger
+
+Yes
+
+Backups / Snapshot
+
+Depending on change
+
+Responsible Implementer
+
+Yes
+
+Approvers
+
+Yes
+
+CAB Review
+
+Depending on change
+
+Attachments
+
+Optional/required by policy
+
+Post-Implementation Evidence
+
+Yes before closure
+
+3.5 Change Assessment and Approval
+The system should automatically assign reviewers based on change category and affected assets.
+
+Assessment
+
+Responsible
+
+Technical Feasibility
+
+System Owner / Technical Team
+
+Security Impact
+
+IS Security
+
+Risk Assessment
+
+Risk Officer / IS Security
+
+Business Impact
+
+Business Owner
+
+Service Availability
+
+Operations
+
+Architecture Review
+
+Architecture Team
+
+Change Approval
+
+Authorized Approver
+
+CAB Review
+
+Change Advisory Board
+
+Emergency Approval
+
+Authorized Emergency Approver
+
+3.6 Change Management Status
+Draft
+
+Submitted
+
+Registered
+
+Awaiting Preliminary Review
+
+Assessment in Progress
+
+Awaiting Security Review
+
+Awaiting Risk Assessment
+
+Awaiting Business Review
+
+Awaiting CAB
+
+Awaiting Approval
+
+Approved
+
+Rejected
+
+Returned for Revision
+
+Scheduled
+
+Ready for Implementation
+
+Implementation in Progress
+
+Implemented
+
+Pending Validation
+
+Successful
+
+Failed
+
+Rollback in Progress
+
+Rolled Back
+
+Cancelled
+
+Closed
+
+3.7 Change Management Controls
+Maker-checker approval.
+
+No self-approval for restricted changes.
+
+Risk-based approvals.
+
+Emergency change workflow.
+
+Change blackout periods.
+
+Change collision detection.
+
+Dependency mapping through CMDB.
+
+Planned maintenance calendar.
+
+Pre-change backup verification.
+
+Rollback plan verification.
+
+Change implementation evidence.
+
+Post-change testing.
+
+Automatic incident creation on failed change.
+
+Change-related problem investigation.
+
+Unauthorized change detection.
+
+Audit trail.
+
+Change performance analytics.
+
+4. Incident Management — Complete Lifecycle
+Dashboard Studio: Schedule This! | Splunk
+
+AI Cyber-Security SOC Dashboard and Case Details by Good Code on Dribbble
+
+AI SOC Agents & Agentic Security Platform | 7AI
+
+Objective: Detect, register, prioritize, investigate, contain, eradicate, recover and close security incidents.
+
+4.1 Incident Dashboard
+KPI
+
+Description
+
+Open Incidents
+
+All unresolved incidents
+
+Critical Incidents
+
+Critical severity cases
+
+Major Incidents
+
+Major operational or security impact
+
+New Incidents
+
+Recently reported
+
+Under Investigation
+
+Active investigation
+
+Containment in Progress
+
+Incident containment activities
+
+Pending Recovery
+
+Recovery activities
+
+SLA Breaches
+
+Incidents outside response or resolution targets
+
+Reopened Incidents
+
+Previously closed incidents reopened
+
+Incidents by Category
+
+Malware, fraud, network, data, access etc.
+
+Mean Time to Detect
+
+Average detection time
+
+Mean Time to Respond
+
+Average response time
+
+Mean Time to Recover
+
+Average recovery time
+
+Incidents by Department
+
+Organizational distribution
+
+4.2 Incident Categories
+Malware
+
+Ransomware
+
+Phishing
+
+Credential Compromise
+
+Privilege Abuse
+
+Unauthorized Access
+
+Data Leakage
+
+Data Breach
+
+Network Security
+
+Firewall Incident
+
+Web Application Attack
+
+API Security Incident
+
+Core Banking Incident
+
+Internet Banking Incident
+
+Mobile Banking Incident
+
+SWIFT Security Incident
+
+Fraud-Related Security Incident
+
+Denial of Service
+
+Insider Threat
+
+Cloud / Virtualization
+
+Endpoint Security
+
+Third-Party Security
+
+Physical Security
+
+Policy Violation
+
+Other
+
+4.3 Full Incident Lifecycle
+INCIDENT RESPONSE WORKFLOW
+
+01 — Incident Detection / Reporting
+02 — Incident Registration
+03 — Classification & Categorization
+04 — Severity & Priority Assessment
+05 — Initial Triage & Validation
+06 — Assignment & Escalation
+07 — Investigation & Evidence Collection
+08 — Containment
+09 — Eradication
+10 — Recovery & Restoration
+11 — Validation & Monitoring
+12 — RCA / Problem Creation if Needed
+13 — Lessons Learned & Corrective Actions
+14 — Closure & Verification
+4.4 Incident Form
+Incident ID
+
+Incident Title
+
+Incident Source
+
+Detection Date and Time
+
+Reporting Date and Time
+
+Incident Category
+
+Incident Subcategory
+
+Severity
+
+Priority
+
+Affected Asset
+
+Affected Application
+
+Affected Business Service
+
+Affected Department
+
+Affected Users / Accounts
+
+Incident Description
+
+Observed Indicators
+
+Detection Source
+
+Impact Assessment
+
+Confidentiality Impact
+
+Integrity Impact
+
+Availability Impact
+
+Financial Impact
+
+Regulatory Impact
+
+Incident Owner
+
+Incident Commander
+
+Investigation Team
+
+Evidence
+
+Timeline
+
+Containment Actions
+
+Eradication Actions
+
+Recovery Actions
+
+Root Cause
+
+Corrective Actions
+
+Lessons Learned
+
+Related Change
+
+Related Risk
+
+Related Vulnerability
+
+Related Problem
+
+Closure Verification
+
+4.5 Incident Severity Matrix
+Severity
+
+Typical description
+
+Handling
+
+Critical
+
+Significant bank-wide, financial, data, critical service or security impact
+
+Immediate escalation, incident command, continuous coordination
+
+High
+
+Major impact to important systems, users or services
+
+Priority investigation and expedited response
+
+Medium
+
+Limited impact with manageable exposure
+
+Assigned response and tracked remediation
+
+Low
+
+Minor or localized impact
+
+Standard handling and monitoring
+
+Severity should be based on impact, exposure, asset criticality, business service, regulatory considerations and evidence—not solely on the alert source.
+
+4.6 Incident Status
+New
+
+Submitted
+
+Triage
+
+Confirmed
+
+False Positive
+
+Assigned
+
+Investigating
+
+Containment in Progress
+
+Contained
+
+Eradication in Progress
+
+Eradicated
+
+Recovery in Progress
+
+Recovering
+
+Monitoring
+
+Pending User
+
+Pending Vendor
+
+Pending Management
+
+Resolved
+
+Closed
+
+Reopened
+
+4.7 Incident Automation
+Automatically create incidents from SIEM/XDR/IDS/IPS/WAF/Fraud systems.
+
+Enrich incidents from CMDB.
+
+Automatically calculate priority.
+
+Trigger SLA timers.
+
+Notify incident owner.
+
+Escalate overdue cases.
+
+Link incidents to vulnerability records.
+
+Link incidents to changes.
+
+Automatically create problem records for recurring or major incidents.
+
+Preserve evidence and event metadata.
+
+Require closure validation.
+
+Automatically generate incident reports.
+
+Major incident management and command center.
+
+Incident communication templates.
+
+5. Risk Management — Complete Lifecycle
+Grc Risk Overview Dashboard 1002x835
+
+GRC Dashboard Suite for Real-Time Governance and Compliance | Ibrahim A. A. posted on the topic | LinkedIn
+
+IT Risk Management Qatar — Cyber Risk Register | Vantage GRC
+
+Objective: Identify, evaluate, treat, monitor and report information security risks across the bank.
+
+5.1 Risk Dashboard
+KPI
+
+Description
+
+Total Risks
+
+Registered risks
+
+Critical Risks
+
+Highest residual exposure
+
+High Risks
+
+Elevated risk exposure
+
+Inherent Risk
+
+Exposure before controls
+
+Residual Risk
+
+Exposure after controls
+
+Accepted Risks
+
+Risks formally accepted
+
+Mitigation in Progress
+
+Active risk treatments
+
+Overdue Risk Actions
+
+Treatment plans past due
+
+New Risks
+
+Recently registered
+
+Risks by Business Unit
+
+Organizational risk exposure
+
+Risks by Asset
+
+Asset-associated risks
+
+Risks by Domain
+
+Operational, cyber, third-party, etc.
+
+5.2 Risk Categories
+Cybersecurity
+
+Technology
+
+Information Security
+
+Operational
+
+Fraud
+
+Third-Party
+
+Data Protection
+
+Application Security
+
+Network Security
+
+Core Banking
+
+Digital Banking
+
+SWIFT
+
+Cloud
+
+Business Continuity
+
+Disaster Recovery
+
+Regulatory
+
+Compliance
+
+Identity and Access
+
+Infrastructure
+
+Physical Security
+
+AI and Emerging Technology
+
+5.3 Full Risk Lifecycle
+RISK MANAGEMENT WORKFLOW
+
+01 — Risk Identification
+02 — Risk Registration
+03 — Scope & Context Definition
+04 — Threat & Vulnerability Identification
+05 — Existing Control Assessment
+06 — Inherent Risk Calculation
+07 — Risk Evaluation & Prioritization
+08 — Risk Treatment Selection
+Mitigate
+Avoid
+Transfer
+Accept
+09 — Treatment Plan & Action Assignment
+10 — Approval & Risk Acceptance
+11 — Implementation of Risk Controls
+12 — Residual Risk Assessment
+13 — Monitoring & Review
+14 — Risk Closure or Reassessment
+5.4 Risk Register Fields
+Risk ID
+
+Risk Title
+
+Risk Owner
+
+Department
+
+Risk Domain
+
+Risk Category
+
+Risk Description
+
+Risk Source
+
+Affected Asset
+
+Business Service
+
+Threat
+
+Vulnerability
+
+Existing Controls
+
+Control Effectiveness
+
+Likelihood
+
+Impact
+
+Inherent Risk Score
+
+Risk Rating
+
+Risk Appetite
+
+Risk Tolerance
+
+Treatment Strategy
+
+Treatment Plan
+
+Action Owner
+
+Due Date
+
+Residual Likelihood
+
+Residual Impact
+
+Residual Risk
+
+Risk Acceptance
+
+Acceptance Authority
+
+Acceptance Expiry
+
+Review Frequency
+
+Evidence
+
+Related Incidents
+
+Related Changes
+
+Related Vulnerabilities
+
+Related Audit Findings
+
+5.5 Risk Scoring
+Example 5×5 methodology:
+
+Likelihood
+
+Score
+
+Rare
+
+1
+
+Unlikely
+
+2
+
+Possible
+
+3
+
+Likely
+
+4
+
+Almost Certain
+
+5
+
+Impact
+
+Score
+
+Insignificant
+
+1
+
+Minor
+
+2
+
+Moderate
+
+3
+
+Major
+
+4
+
+Severe
+
+5
+
+Risk Score = Likelihood × Impact
+
+Score
+
+Rating
+
+1–4
+
+Low
+
+5–9
+
+Moderate
+
+10–14
+
+High
+
+15–19
+
+Very High
+
+20–25
+
+Critical
+
+Example scoring model; customize thresholds, appetite, acceptance authority and escalation according to the bank's approved methodology.
+
+5.6 Risk Status
+Draft
+
+Identified
+
+Registered
+
+Assessment in Progress
+
+Assessed
+
+Awaiting Review
+
+Awaiting Treatment Approval
+
+Treatment Approved
+
+Treatment in Progress
+
+Pending Risk Acceptance
+
+Risk Accepted
+
+Monitoring
+
+Overdue
+
+Reassessment Required
+
+Closed
+
+6. Patch Management — Complete Lifecycle
+
+
+Patch-Management-Dashboard – Atera Support
+
+CISA Recommends This Vulnerability Prioritization Model: Here’s How You Can Accelerate It
+
+Objective: Manage security patches and software updates across servers, endpoints, databases, applications and infrastructure.
+
+6.1 Patch Dashboard
+KPI
+
+Description
+
+Total Managed Assets
+
+Assets in patch scope
+
+Patch Eligible Assets
+
+Assets with applicable patches
+
+Fully Patched Assets
+
+Assets compliant with policy
+
+Non-Compliant Assets
+
+Assets missing required patches
+
+Critical Missing Patches
+
+Critical updates pending
+
+High Missing Patches
+
+High-severity updates pending
+
+Pending Patch Approval
+
+Awaiting deployment approval
+
+Scheduled Patches
+
+Scheduled deployment
+
+Patch Deployment Failures
+
+Failed installations
+
+Reboot Pending
+
+Pending reboot
+
+Patch Compliance
+
+Percentage compliant
+
+Exceptions
+
+Approved patch exceptions
+
+Unsupported Systems
+
+Systems without vendor support
+
+6.2 Patch Scope
+Windows Server
+
+Linux Servers
+
+Oracle Linux
+
+Red Hat
+
+Ubuntu
+
+VMware / Hypervisor
+
+Network Devices
+
+FortiGate
+
+Cisco
+
+HPE Infrastructure
+
+Oracle Database
+
+MySQL
+
+Microsoft SQL Server
+
+Apache
+
+Tomcat
+
+WildFly
+
+Docker Hosts
+
+Kubernetes Nodes
+
+Endpoint Systems
+
+Security Appliances
+
+Middleware
+
+Web Servers
+
+Banking Applications
+
+Third-Party Software
+
+6.3 Full Patch Lifecycle
+PATCH WORKFLOW
+
+01 — Patch Discovery / Vendor Advisory / Scanner
+02 — Patch Registration & Cataloging
+03 — Asset Applicability & Scope Identification
+04 — Severity & Risk Assessment
+05 — Dependency & Compatibility Assessment
+06 — Patch Plan & Maintenance Window
+07 — Testing & Pilot Deployment
+08 — Approval & Change Request
+09 — Backup & Pre-Deployment Readiness
+10 — Patch Deployment
+11 — Post-Deployment Validation
+Successful Installation
+Failed Installation
+12 — Compliance Verification / Rescan
+13 — Exception / Rollback / Remediation
+14 — Closure & Reporting
+6.4 Patch Record
+Patch ID
+
+Patch Title
+
+Vendor
+
+Product
+
+KB / Advisory Number
+
+CVE Reference
+
+Patch Type
+
+Severity
+
+Release Date
+
+Discovery Date
+
+Applicable Assets
+
+Asset Owner
+
+Asset Criticality
+
+Dependencies
+
+Patch Risk
+
+Test Plan
+
+Test Results
+
+Deployment Plan
+
+Maintenance Window
+
+Change Request
+
+Approver
+
+Backup Status
+
+Deployment Status
+
+Installation Result
+
+Reboot Status
+
+Validation Results
+
+Exception Details
+
+Exception Approval
+
+Compliance Status
+
+Closure Evidence
+
+6.5 Patch Status
+Discovered
+
+Registered
+
+Assessment
+
+Applicable
+
+Not Applicable
+
+Planned
+
+Testing
+
+Pending Approval
+
+Approved
+
+Scheduled
+
+Deploying
+
+Installed
+
+Installation Failed
+
+Reboot Required
+
+Validation
+
+Compliant
+
+Non-Compliant
+
+Exception Approved
+
+Deferred
+
+Rolled Back
+
+Closed
+
+6.6 Patch Automation
+Patch discovery integration.
+
+CMDB asset mapping.
+
+CVE and severity mapping.
+
+Patch compliance scans.
+
+Automatic patch campaign creation.
+
+Patch campaign grouping.
+
+Maintenance window management.
+
+Change request generation.
+
+Approval workflow.
+
+Deployment tracking.
+
+Failure notification.
+
+Reboot status tracking.
+
+Exception tracking.
+
+Rescan and compliance validation.
+
+Patch SLA monitoring.
+
+Management reports.
+
+7. Security Ticketing — Complete Lifecycle
+Network Citadel | Defend. Optimize. Scale.
+
+AI-powered service desk software for small businesses & SMBs
+
+Web Help Desk | Features | SolarWinds
+
+Objective: Provide a centralized service desk for IS Security requests, security services, approvals, operational tasks and security clearance.
+
+7.1 Security Ticketing Dashboard
+KPI
+
+Description
+
+Total Tickets
+
+All registered requests
+
+New Tickets
+
+Newly created tickets
+
+My Tickets
+
+Tickets assigned to logged-in user
+
+Pending Approval
+
+Approval queue
+
+In Progress
+
+Active work
+
+Waiting for User
+
+User-dependent tasks
+
+SLA Breaches
+
+Tickets beyond SLA
+
+Overdue Tickets
+
+Overdue tasks
+
+Closed Tickets
+
+Completed requests
+
+Tickets by Service
+
+Service category
+
+Tickets by Department
+
+Department distribution
+
+Ticket Resolution Time
+
+Average resolution time
+
+7.2 Security Service Catalog
+Internet Access Request
+
+Remote Access / VPN
+
+Firewall Access
+
+Server Access
+
+Database Access
+
+Privileged Access
+
+Application Access
+
+New User Security Clearance
+
+New System Security Clearance
+
+Application Installation
+
+Software Installation
+
+USB / Removable Media Exception
+
+Email Security
+
+Security Awareness
+
+Security Exception
+
+Vulnerability Assessment Request
+
+Penetration Testing Request
+
+Network Security Request
+
+Security Review
+
+Third-Party Access
+
+API Access
+
+Data Transfer Request
+
+Security Incident Report
+
+Security Policy Request
+
+Password / Account Security
+
+Security Consultation
+
+Other Security Service
+
+7.3 Full Ticket Lifecycle
+SECURITY SERVICE REQUEST WORKFLOW
+
+01 — Service Catalog Selection
+02 — Request Submission
+03 — Ticket Registration & Validation
+04 — Classification & SLA Assignment
+05 — Request Assessment
+06 — Security / Risk Review
+07 — Departmental / System Owner Approval
+08 — IS Security Approval
+09 — Final Approval / Maker-Checker
+10 — Assignment to Implementation Team
+11 — Execution / Fulfillment
+12 — Validation & User Confirmation
+13 — Evidence & Documentation
+14 — Closure & Feedback
+7.4 Ticket Form
+Ticket ID
+
+Requester
+
+Department
+
+Service Category
+
+Service Type
+
+Request Description
+
+Business Justification
+
+Target System
+
+Target Asset
+
+Access Type
+
+Access Scope
+
+Access Duration
+
+Start Date
+
+End Date
+
+Security Classification
+
+Risk Assessment
+
+Approvers
+
+Supporting Evidence
+
+Implementation Team
+
+Fulfillment Plan
+
+Execution Evidence
+
+User Confirmation
+
+Closure Details
+
+7.5 Ticket Status
+Draft
+
+Submitted
+
+New
+
+Registered
+
+Assigned
+
+Assessment
+
+Pending Approval
+
+Approved
+
+Rejected
+
+Returned
+
+In Progress
+
+Waiting for User
+
+Waiting for Vendor
+
+Pending Security Review
+
+Pending Implementation
+
+Fulfilled
+
+Validation
+
+Resolved
+
+Closed
+
+Cancelled
+
+Reopened
+
+7.6 Ticketing Automation
+Service catalog forms.
+
+Dynamic fields by request type.
+
+Auto-routing.
+
+Approval engine.
+
+SLA assignment.
+
+Escalation.
+
+Request expiry.
+
+Temporary access expiry.
+
+Automatic access revocation task.
+
+Evidence requirements.
+
+Ticket-to-change conversion.
+
+Ticket-to-risk conversion.
+
+Ticket-to-incident conversion.
+
+User feedback.
+
+Ticket analytics.
+
+Recertification of security exceptions.
+
+8. Asset & CMDB — Complete Lifecycle
+Faddom vs. Virima Comparison
+
+
+
+CMDB - Configuration Management Database - ServiceNow
+
+Objective: Maintain a centralized, accurate inventory of banking infrastructure, systems, applications, security services, dependencies and ownership.
+
+8.1 Asset Dashboard
+KPI
+
+Description
+
+Total Assets
+
+Registered CIs
+
+Critical Assets
+
+Critical banking infrastructure
+
+Servers
+
+Server inventory
+
+Network Devices
+
+Network inventory
+
+Applications
+
+Application inventory
+
+Databases
+
+Database inventory
+
+Security Devices
+
+Security appliance inventory
+
+Unknown Assets
+
+Assets without ownership or classification
+
+Unmanaged Assets
+
+Assets without approved management
+
+Unsupported Assets
+
+End-of-life / end-of-support
+
+Assets with Vulnerabilities
+
+Vulnerability-associated assets
+
+Assets with Open Incidents
+
+Incident-associated assets
+
+Assets with Open Changes
+
+Change-associated assets
+
+Asset Compliance
+
+Assets meeting policy
+
+8.2 Asset Categories
+Hardware
+
+Server
+
+VM
+
+Container Host
+
+Network
+
+Firewall
+
+IPS/IDS
+
+WAF
+
+Load Balancer
+
+Endpoint
+
+Laptop
+
+Desktop
+
+Application
+
+Database
+
+Middleware
+
+Web Service
+
+API
+
+Cloud Resource
+
+Storage
+
+SAN
+
+Backup
+
+Security Tool
+
+Business Service
+
+Third-Party Service
+
+Banking System
+
+SWIFT
+
+ATM
+
+Mobile Banking
+
+Internet Banking
+
+USSD
+
+Core Banking
+
+8.3 Full Asset Lifecycle
+ASSET & CMDB WORKFLOW
+
+01 — Asset Discovery / Procurement Request
+02 — Asset Registration
+03 — Asset Classification & Identification
+04 — Ownership & Custodian Assignment
+05 — Business Service & Dependency Mapping
+06 — Security Classification & Criticality
+07 — Security Baseline & Clearance
+08 — Production / Operational Registration
+09 — Continuous Monitoring & Maintenance
+10 — Change / Patch / Incident / Risk Association
+11 — Periodic Inventory & Owner Verification
+12 — Decommissioning Approval
+13 — Secure Disposal / Data Sanitization
+14 — Asset Retirement & Archive
+8.4 CMDB Record
+CI ID
+
+CI Name
+
+CI Type
+
+CI Category
+
+CI Subcategory
+
+Hostname
+
+IP Address
+
+MAC Address
+
+Serial Number
+
+Asset Tag
+
+Manufacturer
+
+Model
+
+OS
+
+OS Version
+
+Software Version
+
+Location
+
+Department
+
+Owner
+
+Custodian
+
+Support Team
+
+Business Service
+
+Application
+
+Criticality
+
+Security Classification
+
+Confidentiality
+
+Integrity
+
+Availability
+
+Environment
+
+Lifecycle State
+
+Purchase Date
+
+Warranty
+
+EOL Date
+
+EOS Date
+
+License
+
+Backup Status
+
+Monitoring Status
+
+Patch Status
+
+Vulnerability Status
+
+Compliance Status
+
+Dependencies
+
+Related Assets
+
+Risk Records
+
+Change Records
+
+Incident Records
+
+Audit Records
+
+Documentation
+
+Last Discovery
+
+Last Verification
+
+8.5 CMDB Relationships
+CMDB Software - Configuration Management Database | SolarWinds
+
+Application Mapping Tool - Server Infrastructure Map Software | SolarWinds
+
+Virima | LinkedIn
+
+The CMDB should support dependency relationships such as:
+
+Application → Application Server
+
+Application Server → Database
+
+Application → API Gateway
+
+Application → Web Server
+
+Server → Network
+
+Server → Storage
+
+Server → Hypervisor
+
+Business Service → Application
+
+Business Service → Infrastructure
+
+Application → Third-Party Service
+
+Internet Banking → API Gateway → Payment System → CBS
+
+SWIFT → SAA → Network → Core Banking Integration
+
+Security Appliance → Network Zone
+
+Server → Backup
+
+CI → Vulnerability
+
+CI → Incident
+
+CI → Risk
+
+CI → Change
+
+CI → Patch
+
+8.6 Asset Status
+Requested
+
+Procurement
+
+Received
+
+Registered
+
+Under Assessment
+
+Security Clearance
+
+Approved
+
+Operational
+
+Maintenance
+
+Restricted
+
+Quarantined
+
+Non-Compliant
+
+Pending Decommission
+
+Decommissioned
+
+Disposed
+
+Archived
+
+9. Vulnerability Management — Complete Lifecycle
+How to Build an Executive Dashboard That Actually Helps You Get Budget
+
+Armis: Cyber Security for IT, OT, IoT and IoMT - Managed and unmanaged
+
+TruRisk Eliminate™ | Qualys
+
+Objective: Discover, assess, prioritize, remediate and verify technical vulnerabilities across bank systems.
+
+9.1 Vulnerability Dashboard
+KPI
+
+Description
+
+Total Vulnerabilities
+
+All identified findings
+
+Critical
+
+Critical vulnerability findings
+
+High
+
+High severity findings
+
+Medium
+
+Medium severity findings
+
+Low
+
+Low severity findings
+
+Overdue Vulnerabilities
+
+Past remediation SLA
+
+New Findings
+
+Newly detected vulnerabilities
+
+Active Exploitation
+
+Verified exploitation context
+
+Remediation in Progress
+
+Active remediation
+
+Accepted Risk
+
+Approved exceptions
+
+Resolved
+
+Remediated findings
+
+Verification Pending
+
+Awaiting rescanning
+
+Exposure by Asset
+
+Vulnerability concentration
+
+Vulnerability SLA Compliance
+
+Findings meeting remediation targets
+
+9.2 Vulnerability Sources
+Nessus
+
+Qualys
+
+OpenVAS
+
+Rapid7
+
+Nmap discovery results
+
+FortiGate Security
+
+WAF
+
+Endpoint Detection
+
+Security Advisories
+
+CVE
+
+CISA KEV
+
+Vendor Advisories
+
+Application Security Scanners
+
+SAST
+
+DAST
+
+Container Scanning
+
+Cloud Scanning
+
+Penetration Testing
+
+Manual Assessment
+
+Configuration Audits
+
+9.3 Full Vulnerability Lifecycle
+VULNERABILITY WORKFLOW
+
+01 — Discovery / Scanner / Advisory
+02 — Finding Registration & Deduplication
+03 — Asset Identification & CMDB Mapping
+04 — Validation & False Positive Review
+05 — Severity & Exposure Assessment
+06 — Business Impact & Exploitability Assessment
+07 — Risk-Based Prioritization
+08 — Remediation Plan & Assignment
+09 — Patch / Configuration Change / Mitigation
+10 — Change Approval & Implementation
+11 — Verification & Rescan
+Remediated
+Still Vulnerable
+12 — Exception / Residual Risk Management
+13 — Closure & Reporting
+9.4 Vulnerability Record
+Vulnerability ID
+
+Finding ID
+
+CVE
+
+Title
+
+Scanner
+
+Scan Date
+
+Asset
+
+IP Address
+
+Hostname
+
+Application
+
+Port / Service Reference
+
+Finding Description
+
+Evidence
+
+CVSS Version
+
+CVSS Score
+
+Severity
+
+Exploitability
+
+Known Exploitation Status
+
+CISA KEV Status
+
+Asset Criticality
+
+Business Service
+
+Exposure
+
+Internet-Facing Status
+
+Risk Score
+
+Remediation Recommendation
+
+Remediation Owner
+
+Remediation Deadline
+
+Remediation Plan
+
+Related Change
+
+Related Patch
+
+Exception
+
+Residual Risk
+
+Verification Scan
+
+Closure Evidence
+
+9.5 Vulnerability Prioritization
+Do not rely only on CVSS.
+
+Prioritize based on:
+
+CVSS severity.
+
+Exploitability.
+
+Known exploited vulnerabilities.
+
+Internet exposure.
+
+Critical asset.
+
+Banking business service.
+
+Data sensitivity.
+
+Compensating controls.
+
+Threat intelligence.
+
+Asset dependency.
+
+Regulatory exposure.
+
+Vulnerability age.
+
+Remediation SLA.
+
+Active incidents.
+
+9.6 Vulnerability Status
+New
+
+Discovered
+
+Registered
+
+Pending Validation
+
+Validated
+
+False Positive
+
+Risk Assessment
+
+Prioritized
+
+Assigned
+
+Remediation Planned
+
+Remediation in Progress
+
+Pending Change
+
+Pending Patch
+
+Mitigated
+
+Pending Verification
+
+Resolved
+
+Exception Requested
+
+Exception Approved
+
+Reopened
+
+Closed
+
+10. Compliance & Audit — Complete Lifecycle
+Techno-PM AI | Custom AI & Audit-Safe GRC Systems
+
+Connected GRC | GRC Program
+
+Automated compliance monitoring: Benefits and best practices
+
+Objective: Manage regulatory compliance, internal control assessment, audits, evidence, findings, corrective actions and verification.
+
+10.1 Compliance Dashboard
+KPI
+
+Description
+
+Compliance Frameworks
+
+Registered frameworks
+
+Total Controls
+
+Controls in scope
+
+Compliant Controls
+
+Controls meeting requirements
+
+Partially Compliant
+
+Partially effective controls
+
+Non-Compliant
+
+Controls failing requirements
+
+Not Assessed
+
+Pending assessment
+
+Audit Findings
+
+Open findings
+
+Critical Findings
+
+Critical audit findings
+
+Overdue Findings
+
+Past remediation deadline
+
+Pending Evidence
+
+Evidence awaiting submission
+
+Evidence Expiring
+
+Expiring evidence
+
+Remediation Progress
+
+Finding remediation status
+
+Audit Readiness
+
+Readiness indicator
+
+10.2 Compliance Frameworks
+The platform should support customizable frameworks such as:
+
+NBE directives.
+
+INSA requirements.
+
+ISO 27001.
+
+ISO 27002.
+
+NIST CSF.
+
+NIST 800-53.
+
+CIS Controls.
+
+PCI DSS where applicable.
+
+SWIFT Customer Security Programme / CSCF.
+
+Internal Bank IS Security Policies.
+
+IT Audit Requirements.
+
+Business Continuity.
+
+Data Protection.
+
+Third-Party Risk.
+
+Banking Operational Risk.
+
+Custom bank control framework.
+
+Framework templates should be versioned. The platform should not assume a control applies automatically without mapping and scoping.
+
+10.3 Full Compliance & Audit Lifecycle
+COMPLIANCE & AUDIT WORKFLOW
+
+01 — Framework Registration
+02 — Control Library & Mapping
+03 — Scope Definition & Applicability
+04 — Audit / Assessment Planning
+05 — Control Owner Assignment
+06 — Evidence Request & Collection
+07 — Control Testing & Assessment
+08 — Finding Identification & Classification
+09 — Finding Validation & Review
+10 — Corrective Action Plan / CAPA
+11 — Remediation & Action Assignment
+12 — Evidence of Remediation
+13 — Independent Verification & Retesting
+14 — Finding Closure / Audit Reporting
+10.4 Compliance Control Record
+Framework
+
+Framework Version
+
+Requirement ID
+
+Requirement Title
+
+Control ID
+
+Control Description
+
+Control Objective
+
+Control Owner
+
+Control Type
+
+Preventive / Detective / Corrective
+
+Frequency
+
+Applicable Business Unit
+
+Applicable System
+
+Applicability
+
+Implementation Status
+
+Control Design Assessment
+
+Control Operating Effectiveness
+
+Evidence
+
+Assessment Date
+
+Assessor
+
+Finding
+
+Remediation Plan
+
+Due Date
+
+Verification
+
+Reviewer
+
+Control Rating
+
+Next Assessment
+
+10.5 Audit Record
+Audit ID
+
+Audit Title
+
+Audit Type
+
+Audit Scope
+
+Audit Period
+
+Audit Team
+
+Audit Owner
+
+Department
+
+Framework
+
+Objectives
+
+Audit Plan
+
+Schedule
+
+Evidence Requests
+
+Evidence
+
+Interviews
+
+Test Procedures
+
+Testing Results
+
+Findings
+
+Management Responses
+
+Corrective Action Plans
+
+Target Dates
+
+Follow-Up
+
+Verification
+
+Closure
+
+10.6 Compliance Status
+Not Applicable
+
+Not Assessed
+
+Planned
+
+Evidence Requested
+
+Evidence Submitted
+
+Under Assessment
+
+Compliant
+
+Partially Compliant
+
+Non-Compliant
+
+Ineffective
+
+Remediation in Progress
+
+Awaiting Verification
+
+Verified
+
+Closed
+
+11. Problem Management — Complete Lifecycle
+Gestione problemi - ServiceNow
+
+ITIL 4 Dashboards
+
+What's new - Analytics Plus
+
+Objective: Identify underlying causes of incidents, prevent recurrence, manage known errors and improve system reliability and security.
+
+11.1 Problem Dashboard
+KPI
+
+Description
+
+Open Problems
+
+Unresolved problem records
+
+Major Problems
+
+Major service-impacting issues
+
+Security Problems
+
+Security-related problems
+
+Problems Under Investigation
+
+Active RCA
+
+Known Errors
+
+Documented known errors
+
+Pending Corrective Actions
+
+Actions not completed
+
+Overdue Problems
+
+Past target resolution
+
+Recurring Incidents
+
+Incident clusters
+
+Problems Resolved
+
+Resolved problems
+
+Problems by System
+
+System distribution
+
+RCA Completion
+
+RCA completion rate
+
+Recurrence Rate
+
+Repeat incident rate
+
+11.2 Problem Categories
+Security Incident Root Cause
+
+Core Banking Failure
+
+Network Failure
+
+Database Failure
+
+Application Failure
+
+Middleware Failure
+
+Digital Banking
+
+SWIFT
+
+Infrastructure
+
+Availability
+
+Performance
+
+Authentication
+
+Fraud
+
+Vulnerability
+
+Patch Failure
+
+Change Failure
+
+Configuration
+
+Third-Party
+
+Operational
+
+BCP / DR
+
+11.3 Full Problem Lifecycle
+PROBLEM WORKFLOW
+
+01 — Problem Identification / Recurring Incident / Major Incident
+02 — Problem Registration
+03 — Classification & Prioritization
+04 — Incident & Asset Correlation
+05 — Investigation & Data Collection
+06 — Root Cause Analysis
+07 — Workaround / Known Error Identification
+08 — Corrective & Preventive Action Plan
+09 — Change Request / Remediation Approval
+10 — Permanent Fix Implementation
+11 — Validation & Incident Recurrence Monitoring
+12 — Corrective Action Verification
+13 — Lessons Learned
+14 — Problem Closure
+11.4 Problem Record
+Problem ID
+
+Problem Title
+
+Problem Category
+
+Problem Source
+
+Related Incidents
+
+Related Major Incident
+
+Related Asset
+
+Related Application
+
+Related Business Service
+
+Description
+
+Impact
+
+Symptoms
+
+Occurrence Frequency
+
+Investigation Owner
+
+RCA Method
+
+Root Cause
+
+Contributing Factors
+
+Workaround
+
+Known Error
+
+Corrective Actions
+
+Preventive Actions
+
+Action Owner
+
+Target Date
+
+Related Change
+
+Validation Plan
+
+Recurrence Monitoring
+
+Lessons Learned
+
+Closure Verification
+
+11.5 RCA Methods
+5 Whys
+
+Fishbone / Ishikawa
+
+Fault Tree Analysis
+
+Timeline Analysis
+
+Cause-and-Effect Analysis
+
+Event Correlation
+
+Technical Log Analysis
+
+Control Failure Analysis
+
+11.6 Problem Status
+New
+
+Registered
+
+Assigned
+
+Investigating
+
+RCA in Progress
+
+RCA Completed
+
+Known Error
+
+Workaround Identified
+
+Action Plan
+
+Pending Change
+
+Remediation in Progress
+
+Validation
+
+Monitoring
+
+Resolved
+
+Closed
+
+Reopened
+
+12. Security Operations — Complete Lifecycle
+ElevanceSkills | Online Internships & Industry-Ready Live Projects
+
+Quickstart | Threatdefence Docs
+
+Top 15 AI SOC Tools for 2026: SOC Automation Compared - Intezer
+
+Objective: Centralize security events, detection, alert triage, investigation, response, threat intelligence and operational monitoring.
+
+12.1 Security Operations Dashboard
+KPI
+
+Description
+
+Active Security Alerts
+
+Alerts awaiting investigation
+
+Critical Alerts
+
+Critical severity alerts
+
+Unassigned Alerts
+
+Alerts awaiting assignment
+
+Investigating
+
+Active investigation
+
+Escalated Alerts
+
+Alerts escalated
+
+Threats Detected
+
+Detection results
+
+Alert SLA Breaches
+
+Alerts beyond handling targets
+
+Incident Conversion
+
+Alerts converted into incidents
+
+False Positive Rate
+
+Alerts determined false positives
+
+Detection Coverage
+
+Monitored systems / sources
+
+SIEM Health
+
+SIEM ingestion and health
+
+Integration Health
+
+Connected security tools
+
+Security Service Health
+
+Security platform health
+
+12.2 Security Operations Scope
+SIEM.
+
+SOC.
+
+XDR / EDR.
+
+Antivirus.
+
+IDS / IPS.
+
+WAF.
+
+NGFW.
+
+Network Monitoring.
+
+Threat Intelligence.
+
+Fraud Monitoring.
+
+IAM.
+
+Active Directory.
+
+Email Security.
+
+DLP.
+
+Vulnerability Scanners.
+
+Cloud Security.
+
+API Security.
+
+Application Security.
+
+Security Configuration Monitoring.
+
+Database Monitoring.
+
+SWIFT Security.
+
+Security Automation.
+
+SOAR.
+
+Log Management.
+
+Security Service Availability.
+
+Threat Hunting.
+
+Security Detection Engineering.
+
+12.3 Full Security Alert Lifecycle
+SECURITY OPERATIONS WORKFLOW
+
+01 — Event Collection & Ingestion
+02 — Normalization & Enrichment
+03 — Detection / Correlation / Analytics
+04 — Alert Generation
+05 — Alert Triage & Classification
+06 — Severity & Priority Assessment
+07 — Investigation & Enrichment
+False Positive
+Confirmed Threat
+08 — Incident Conversion if Necessary
+09 — Response / Containment / Remediation
+10 — Escalation / Threat Hunting / Coordination
+11 — Validation & Monitoring
+12 — Detection Rule Improvement
+13 — Alert Closure & Analytics
+12.4 Security Operations Record
+Alert ID
+
+Alert Name
+
+Detection Rule
+
+Source
+
+SIEM Reference
+
+Event ID
+
+Detection Time
+
+Alert Time
+
+Alert Category
+
+Severity
+
+Priority
+
+Asset
+
+Source IP
+
+Destination IP
+
+User / Account
+
+Application
+
+Network
+
+Threat Indicator
+
+Threat Intelligence
+
+Correlation Details
+
+Alert Description
+
+Evidence
+
+Investigation
+
+Analyst
+
+Incident Link
+
+Response Actions
+
+Escalation
+
+False Positive Classification
+
+Detection Gap
+
+Rule Improvement
+
+Closure
+
+12.5 Security Operations Status
+New
+
+Ingested
+
+Detected
+
+Triage
+
+Assigned
+
+Investigating
+
+Escalated
+
+Confirmed
+
+False Positive
+
+Incident Created
+
+Response in Progress
+
+Contained
+
+Monitoring
+
+Resolved
+
+Closed
+
+12.6 Security Operations Automation
+SIEM ingestion.
+
+Event normalization.
+
+Alert deduplication.
+
+Threat intelligence enrichment.
+
+CMDB enrichment.
+
+Asset criticality enrichment.
+
+Alert correlation.
+
+Automated risk scoring.
+
+Incident creation.
+
+Ticket creation.
+
+Vulnerability correlation.
+
+Change correlation.
+
+Threat hunting cases.
+
+Detection rule management.
+
+SOC analyst assignment.
+
+SLA escalation.
+
+Evidence preservation.
+
+Detection analytics.
+
+Security platform health monitoring.
+
+13. The 10 Modules — Cross-Module Integration
+The real value of this platform is the integration of the entire security management lifecycle.
+
+13.1 Enterprise Integrated Lifecycle
+Security Operations / SIEM /Scanner / User
+Security Ticketing
+Incident Management
+Vulnerability Management
+Risk Management
+Problem Management
+Patch Management
+Change Management
+Implementation & Validation
+Asset & CMDB Update
+Compliance & Audit Evidence
+Security Dashboard
+13.2 Integration Scenarios
+Event
+
+Automatically connected modules
+
+New vulnerability discovered
+
+Vulnerability Management → CMDB → Risk Management → Patch Management → Change Management
+
+Critical security alert
+
+Security Operations → Incident Management → Asset & CMDB → Risk Management
+
+Failed change
+
+Change Management → Incident Management → Problem Management
+
+Patch deployment failure
+
+Patch Management → Incident Management → Problem Management
+
+Recurring incident
+
+Incident Management → Problem Management → Risk Management
+
+Audit finding
+
+Compliance & Audit → Security Ticketing → Risk Management → Change Management
+
+New server deployment
+
+Change Management → Asset & CMDB → Security Operations → Vulnerability Management
+
+New application clearance
+
+Security Ticketing → Risk Management → Compliance → Asset & CMDB
+
+Firewall rule request
+
+Security Ticketing → Risk Management → Change Management → Compliance
+
+Security exception
+
+Security Ticketing → Risk Management → Approval → Expiry Monitoring
+
+Unauthorized asset
+
+Security Operations → Asset & CMDB → Incident Management → Risk Management
+
+End-of-life system
+
+Asset & CMDB → Risk Management → Vulnerability Management → Change Management
+
+Major incident
+
+Incident Management → Problem Management → Risk Management → Compliance
+
+Security control failure
+
+Compliance & Audit → Risk Management → Security Ticketing → Incident Management if applicable
+
+14. Role-Based Dashboards
+The system should not display the same dashboard to every user.
+
+Alartx | Enterprise Security Platform
+
+TotalAppSec AI-Powered Web Application Security Platform | Qualys
+
+
+
+14.1 IS Security Director / Head of Security
+Executive Security Dashboard
+
+Bank-wide security posture.
+
+Critical incidents.
+
+Risk exposure.
+
+Security budget.
+
+Vulnerability exposure.
+
+Patch compliance.
+
+Audit findings.
+
+Change success rate.
+
+Security SLA performance.
+
+Regulatory readiness.
+
+Department performance.
+
+Security strategy progress.
+
+Security projects.
+
+KPI and KRI trends.
+
+Executive reports.
+
+14.2 IS Security Officer
+Security Operations & Governance Workspace
+
+Assigned incidents.
+
+Assigned security tickets.
+
+Change assessments.
+
+Security reviews.
+
+Risk assessments.
+
+Vulnerability reviews.
+
+Security clearances.
+
+Patch reviews.
+
+Audit findings.
+
+Evidence requests.
+
+Security exceptions.
+
+Approval tasks.
+
+SLA and overdue tasks.
+
+Security monitoring.
+
+14.3 IT Infrastructure Team
+Infrastructure Security Workspace
+
+Assigned changes.
+
+Patch campaigns.
+
+Asset inventory.
+
+Vulnerability remediation.
+
+Configuration tasks.
+
+Infrastructure incidents.
+
+Maintenance calendar.
+
+System dependencies.
+
+Server compliance.
+
+Network changes.
+
+Failed deployments.
+
+Infrastructure security findings.
+
+14.4 Application & Digital Banking Team
+Application Security & Change Workspace
+
+Application changes.
+
+Application risk.
+
+Application vulnerabilities.
+
+Security assessment requests.
+
+API security.
+
+Digital banking incidents.
+
+Application patching.
+
+Application clearance.
+
+Secure development findings.
+
+Application compliance.
+
+Dependency inventory.
+
+14.5 Risk Officer
+Enterprise Security Risk Workspace
+
+Risk register.
+
+Risk assessment.
+
+Inherent and residual risks.
+
+Risk appetite.
+
+Risk acceptance.
+
+Treatment plans.
+
+Risk owners.
+
+Risk overdue actions.
+
+Risk trends.
+
+Business risk exposure.
+
+Risk reports.
+
+14.6 Auditor
+Audit & Compliance Workspace
+
+Audit plans.
+
+Compliance frameworks.
+
+Control testing.
+
+Evidence repository.
+
+Findings.
+
+Management responses.
+
+CAPA.
+
+Remediation tracking.
+
+Audit trails.
+
+Verification.
+
+Audit reports.
+
+14.7 Security Operations / SOC
+SOC Workspace
+
+Security alerts.
+
+Threat intelligence.
+
+Incident queue.
+
+Alert correlation.
+
+Detection rules.
+
+Threat hunting.
+
+Investigation.
+
+Escalation.
+
+Incident conversion.
+
+Security event sources.
+
+Monitoring health.
+
+Detection metrics.
+
+14.8 End User / Employee
+My Security Portal
+
+ServiceNow IT Service Management Portal :: Behance
+
+Servicenow designs, themes, templates and downloadable graphic elements on Dribbble
+
+Alloy Navigator Reviews 2026: Details, Pricing, & Features | G2
+
+Submit security requests.
+
+Report security incidents.
+
+Request access.
+
+Request firewall access.
+
+Request VPN.
+
+Request software.
+
+Request application access.
+
+Request new system clearance.
+
+View own tickets.
+
+View request status.
+
+View pending approvals.
+
+Upload supporting documents.
+
+Respond to security officers.
+
+Receive notifications.
+
+View security policies.
+
+View security awareness materials.
+
+15. Shared Workflow Engine — One Engine for All 10 Modules
+Flow Designer – No-Code Workflows - ServiceNow
+
+Best Workflow Approval Software for Teams in 2026 | UI Bakery Blog
+
+Kuika Workflow Automation - Streamline Processes with Low-Code
+
+All 10 modules should use a shared enterprise workflow engine rather than implementing separate approval logic.
+
+15.1 Workflow Engine Features
+Feature
+
+Functionality
+
+Workflow Designer
+
+Drag-and-drop process design
+
+Approval Rules
+
+Configurable approval conditions
+
+Maker-Checker
+
+Independent requester and approver
+
+Multi-Level Approval
+
+Sequential or parallel approval
+
+Conditional Routing
+
+Route based on risk, department, type, severity
+
+Dynamic Approvers
+
+Based on system, asset or business unit
+
+Delegation
+
+Approved temporary delegation
+
+Escalation
+
+Escalate overdue tasks
+
+SLA Engine
+
+Response, review, approval and resolution targets
+
+Auto-Assignment
+
+Routing by role, department and service
+
+Notifications
+
+Email, dashboard and configured channels
+
+Rejection Rules
+
+Reject or return for revision
+
+Approval History
+
+Immutable decision trail
+
+Workflow Versioning
+
+Version-controlled workflow changes
+
+Expiry
+
+Expiring approvals and exceptions
+
+Evidence Requirements
+
+Required attachments and approvals
+
+Automation
+
+Automatic tasks, transitions and integrations
+
+Audit
+
+Full workflow traceability
+
+15.2 Workflow Configuration
+The system administrator should configure:
+
+Workflow name.
+
+Module.
+
+Request type.
+
+Business unit.
+
+Workflow version.
+
+Initiation conditions.
+
+Approval stages.
+
+Approver roles.
+
+Approval rules.
+
+SLA.
+
+Escalation.
+
+Rejection behavior.
+
+Return behavior.
+
+Required evidence.
+
+Notification templates.
+
+Final closure conditions.
+
+Effective date.
+
+Active status.
+
+16. Shared SLA & Escalation Engine
+All modules should have SLA monitoring.
+
+Module
+
+SLA Metrics
+
+Change Management
+
+Assessment, approval, scheduled implementation
+
+Incident Management
+
+Response, containment, recovery and resolution
+
+Risk Management
+
+Assessment, treatment, acceptance and review
+
+Patch Management
+
+Discovery, approval, deployment and compliance
+
+Security Ticketing
+
+Response, approval and fulfillment
+
+Asset & CMDB
+
+Registration, clearance and verification
+
+Vulnerability Management
+
+Assessment, remediation and verification
+
+Compliance & Audit
+
+Evidence submission, finding remediation and closure
+
+Problem Management
+
+RCA, corrective actions and closure
+
+Security Operations
+
+Alert triage, investigation, escalation and resolution
+
+16.1 SLA Engine
+SLA policy.
+
+Business hours.
+
+Calendar.
+
+Holiday configuration.
+
+Priority-based SLA.
+
+Severity-based SLA.
+
+Response target.
+
+Resolution target.
+
+Approval SLA.
+
+Remediation SLA.
+
+Pause / resume rules.
+
+Warning thresholds.
+
+Escalation levels.
+
+SLA breach.
+
+SLA history.
+
+SLA performance reports.
+
+16.2 Escalation Example
+Level
+
+Escalation
+
+Level 1
+
+Assigned Officer
+
+Level 2
+
+Team Leader
+
+Level 3
+
+IS Security Manager
+
+Level 4
+
+Head of IS Security
+
+Level 5
+
+Executive / designated management
+
+Escalation thresholds and recipients must be configurable and governed by the bank's approved SLA policy.
+
+17. Shared Notification Center
+The notification engine should be centralized.
+
+New incident assigned.
+
+Critical incident detected.
+
+Ticket assigned.
+
+Approval requested.
+
+Approval rejected.
+
+Change scheduled.
+
+Change implementation started.
+
+Change failed.
+
+Patch deadline approaching.
+
+Vulnerability overdue.
+
+Risk treatment overdue.
+
+Risk acceptance expiring.
+
+Audit evidence requested.
+
+Audit finding overdue.
+
+Problem action overdue.
+
+Asset clearance required.
+
+Security exception expiring.
+
+SLA warning.
+
+SLA breach.
+
+Major incident escalation.
+
+User response required.
+
+Using the Notification Center
+
+Cisco Catalyst Center software version 2.3.7.7 Key Features - Cisco Community
+
+Notifications | ESET PROTECT | ESET Online Help
+
+18. Common Record Structure Across All Modules
+Every module should share the same core record-management capabilities.
+
+Shared component
+
+Description
+
+Record ID
+
+Unique system identifier
+
+Title
+
+Record name
+
+Description
+
+Detailed description
+
+Category
+
+Classification
+
+Priority
+
+Priority
+
+Severity
+
+Applicable severity
+
+Status
+
+Workflow state
+
+Requester
+
+Record initiator
+
+Owner
+
+Record owner
+
+Assigned Team
+
+Responsible team
+
+Department
+
+Organizational unit
+
+Related Assets
+
+CMDB relationship
+
+Related Business Service
+
+Business service
+
+Related Records
+
+Cross-module relationships
+
+Due Date
+
+Target date
+
+SLA
+
+SLA policy
+
+Attachments
+
+Supporting files
+
+Evidence
+
+Required evidence
+
+Comments
+
+Internal and external comments
+
+Activity Timeline
+
+Record history
+
+Approval History
+
+Approval trail
+
+Audit Trail
+
+User actions
+
+Notifications
+
+Related notifications
+
+Tasks
+
+Associated tasks
+
+Closure Reason
+
+Closure details
+
+Closed By
+
+Closure actor
+
+Closed Date
+
+Closure timestamp
+
+19. Enterprise Security Management Dashboard — Recommended Final Design
+Platform — EDDi Executive Cyber Governance
+
+GRC Dashboard Suite for Real-Time Governance and Compliance | Ibrahim A. A. posted on the topic | LinkedIn
+
+Stratvora Services and Consulting
+
+Dashboard Page Structure
+BESPM Command Center
+Bank Enterprise Security & Protection Management
+Security Risk
+72.4
+Illustrative index
+Open Incidents
+24
+Illustrative count
+Pending Changes
+18
+Illustrative count
+Critical Vulnerabilities
+31
+Illustrative count
+Change Management
+
+Request, review, assess, approve, implement and validate
+Incident Management
+
+Detect, triage, contain, recover and close
+Risk Management
+
+Assess, treat, monitor and accept
+Patch Management
+
+Plan, test, approve, deploy and validate
+Security Ticketing
+
+Request, approve, fulfill and close
+Asset & CMDB
+
+Discover, register, maintain, verify and retire
+Vulnerability Management
+
+Discover, prioritize, remediate and verify
+Compliance & Audit
+
+Assess, test, remediate and verify
+Problem Management
+
+Investigate, identify root cause and prevent recurrence
+Security Operations
+
+Monitor, detect, investigate, respond and improve
+Illustrative UI structure, not an operational dashboard.
+
+19.1 Recommended Dashboard Layout
+Row
+
+Components
+
+Row 1
+
+Bank Security Posture, Risk Index, Incident KPI, Change KPI, Vulnerability KPI
+
+Row 2
+
+Risk Heatmap, Incident Trend, Security Operations Feed
+
+Row 3
+
+Patch Compliance, Vulnerability Exposure, Audit Findings
+
+Row 4
+
+Change Calendar, Pending Approvals, SLA Breaches
+
+Row 5
+
+My Work Queue, Assigned Tasks, Notifications
+
+Row 6
+
+AI Insights, Reports, Security Analytics
+
+20. Recommended Enterprise Technical Architecture
+For the platform you are building, I recommend a modular monolithic architecture initially, with clearly separated domain modules and services, so it can be deployed without Docker on your bank's servers and evolve into distributed services later if necessary.
+
+End Users / Security Officers /Management
+React TypeScript EnterpriseFrontend
+Spring Boot Application API
+Workflow Engine
+Change Management
+Incident Management
+Risk Management
+Patch Management
+Security Ticketing
+Asset & CMDB
+Vulnerability Management
+Compliance & Audit
+Problem Management
+Security Operations
+PostgreSQL
+Integration Layer
+SIEM / ELK
+FortiGate / WAF / IPS
+AD / LDAP
+Scanner / Patch Tools
+Email / SMS / API
+Monitoring / ITSM
+Reporting / Analytics
+20.1 Technology Stack
+Component
+
+Technology
+
+Frontend
+
+React + TypeScript
+
+UI Framework
+
+Modern enterprise UI / Material UI or equivalent
+
+Charts
+
+ECharts or Recharts
+
+Backend
+
+Java 21 + Spring Boot 3
+
+Security
+
+Spring Security
+
+Authentication
+
+Active Directory / LDAP / SSO
+
+Authorization
+
+RBAC + permission policies
+
+Database
+
+PostgreSQL
+
+Database Migration
+
+Flyway
+
+REST API
+
+Spring REST
+
+API Documentation
+
+OpenAPI / Swagger
+
+File & Evidence
+
+Secure document storage
+
+Workflow
+
+Internal configurable workflow engine
+
+Audit
+
+Immutable event log / audit trail
+
+Notifications
+
+SMTP / approved messaging integration
+
+Reporting
+
+PDF / Excel / CSV
+
+Integration
+
+REST API / Syslog / webhooks / connectors
+
+Deployment
+
+Windows Server or Oracle Linux
+
+Reverse Proxy
+
+Nginx or approved enterprise proxy
+
+Monitoring
+
+Prometheus-compatible monitoring / bank monitoring tools
+
+AI
+
+Controlled optional AI assistant with authorization, data controls and auditability
+
+21. What Each Module Must Have Before Production
+Module
+
+Essential production capabilities
+
+Change Management
+
+Approval, CAB, risk assessment, calendar, rollback, validation
+
+Incident Management
+
+Severity, evidence, containment, recovery, RCA and closure
+
+Risk Management
+
+Risk register, scoring, treatment, acceptance, monitoring
+
+Patch Management
+
+Inventory mapping, campaigns, deployment tracking, verification
+
+Security Ticketing
+
+Service catalog, approvals, SLA, fulfillment and expiry
+
+Asset & CMDB
+
+Discovery, ownership, relationships, lifecycle and verification
+
+Vulnerability Management
+
+Scanner integration, prioritization, remediation and verification
+
+Compliance & Audit
+
+Frameworks, evidence, controls, findings and CAPA
+
+Problem Management
+
+RCA, known errors, corrective actions and recurrence monitoring
+
+Security Operations
+
+Alert integration, triage, investigation, response and correlation
+
+22. My Recommended Implementation Order
+I would build the platform in this sequence:
+
+Phase
+
+Module / Foundation
+
+Deliverable
+
+01
+
+Platform Foundation
+
+Authentication, RBAC, audit, layout, navigation, API, database
+
+02
+
+Dashboard & Work Queue
+
+Executive dashboard, role-based dashboards, task center
+
+03
+
+Asset & CMDB
+
+Central asset register, dependency mapping
+
+04
+
+Workflow Engine
+
+Approval engine, maker-checker, SLA, escalation
+
+05
+
+Security Ticketing
+
+Service catalog, ticket lifecycle
+
+06
+
+Change Management
+
+Full end-to-end reference workflow
+
+07
+
+Incident Management
+
+Incident response lifecycle
+
+08
+
+Risk Management
+
+Risk register, treatment and acceptance
+
+09
+
+Vulnerability Management
+
+Scanner integration and remediation
+
+10
+
+Patch Management
+
+Patch campaigns and compliance
+
+11
+
+Problem Management
+
+RCA, corrective actions and known errors
+
+12
+
+Compliance & Audit
+
+Frameworks, evidence, audits, CAPA
+
+13
+
+Security Operations
+
+SIEM integration, alerts, investigation
+
+14
+
+Integration & Automation
+
+Automated cross-module workflows
+
+15
+
+Reports & Analytics
+
+Management, operational and regulatory reports
+
+16
+
+Production Hardening
+
+Security, testing, backup, deployment, monitoring
+
+The most important design decision: build Asset & CMDB, Workflow Engine, RBAC, Audit Trail, SLA Engine, Notification Engine and the Dashboard as shared platform foundations. Then each of the 10 modules should use those foundations, instead of duplicating functionality.
+
+This will give your bank a unified IS Security Management platform with complete operational cycles, executive visibility, auditable workflows and interconnected security processes.
+
+I can next build the complete modern frontend dashboard and full module-by-module UI project structure, with all pages, forms, tables, workflows, sidebars, role dashboards and the backend API contracts for these 10 modules.
+
+
+
+
+
