@@ -57,7 +57,48 @@ const APPROVAL_STAGES = ['SECURITY', 'BUSINESS', 'TECHNICAL', 'CAB'];
 const nowIso = (offsetMinutes = 0) =>
   new Date(Date.now() + offsetMinutes * 60_000).toISOString();
 
-let nextRecordId = 19;
+const utcDateHourIso = (daysAgo, utcHour, utcMinute = 15) => {
+  const now = new Date();
+  const dt = new Date(
+    Date.UTC(
+      now.getUTCFullYear(),
+      now.getUTCMonth(),
+      now.getUTCDate() - daysAgo,
+      utcHour,
+      utcMinute,
+      0,
+      0
+    )
+  );
+  if (dt.getTime() > Date.now()) {
+    dt.setUTCDate(dt.getUTCDate() - 1);
+  }
+  return dt.toISOString();
+};
+
+const SHIFT_WINDOWS = [
+  { key: '00-04', label: '00:00–04:00', short: '00–04', context: 'Overnight Batch' },
+  { key: '04-08', label: '04:00–08:00', short: '04–08', context: 'Pre-Market' },
+  { key: '08-12', label: '08:00–12:00', short: '08–12', context: 'Morning Peak' },
+  { key: '12-16', label: '12:00–16:00', short: '12–16', context: 'Midday Ops' },
+  { key: '16-20', label: '16:00–20:00', short: '16–20', context: 'Closing Window' },
+  { key: '20-24', label: '20:00–24:00', short: '20–24', context: 'EOD Settlement' },
+];
+
+function getUtcShiftWindow(isoString) {
+  const dt = new Date(isoString);
+  const h = Number.isNaN(dt.getTime()) ? 8 : dt.getUTCHours();
+  const idx = Math.min(5, Math.max(0, Math.floor(h / 4)));
+  return SHIFT_WINDOWS[idx].key;
+}
+
+function getUtcDayKey(isoString) {
+  const dt = new Date(isoString);
+  if (Number.isNaN(dt.getTime())) return new Date().toISOString().slice(0, 10);
+  return dt.toISOString().slice(0, 10);
+}
+
+let nextRecordId = 39;
 const records = [
   {
     id: 1,
@@ -407,6 +448,401 @@ const records = [
     dueDate: nowIso(-60 * 12),
     createdAt: nowIso(-60 * 72),
     updatedAt: nowIso(-60 * 14),
+    version: 2,
+  },
+  {
+    id: 19,
+    recordKey: 'INC-2026-00094',
+    type: 'INCIDENT',
+    title: 'Core DB connection pool saturation during morning login surge',
+    description: 'Spike in concurrent retail authentication sessions exhausted read-replica pool slots on CBS-DB-PROD-01.',
+    status: 'IN_PROGRESS',
+    priority: 'CRITICAL',
+    service: 'Core Banking',
+    affectedAsset: 'CBS-DB-PROD-01',
+    owner: 'Database Operations',
+    requester: 'siem-auto@bank.local',
+    dueDate: nowIso(60 * 3),
+    mttdMinutes: 4,
+    mttrMinutes: 44,
+    slaTargetMinutes: 60,
+    createdAt: utcDateHourIso(1, 9, 20),
+    updatedAt: utcDateHourIso(1, 10, 4),
+    version: 2,
+  },
+  {
+    id: 20,
+    recordKey: 'INC-2026-00095',
+    type: 'INCIDENT',
+    title: 'Privileged Vault session anomaly on EOD settlement host',
+    description: 'Unexpected PAM break-glass token check-out flagged during nightly general ledger close.',
+    status: 'IN_REVIEW',
+    priority: 'CRITICAL',
+    service: 'Identity & IAM',
+    affectedAsset: 'PAM-VAULT-01',
+    owner: 'SOC Tier 2',
+    requester: 'pam-monitor@bank.local',
+    dueDate: nowIso(60 * 2),
+    mttdMinutes: 3,
+    mttrMinutes: 31,
+    slaTargetMinutes: 60,
+    createdAt: utcDateHourIso(2, 21, 10),
+    updatedAt: utcDateHourIso(2, 21, 41),
+    version: 1,
+  },
+  {
+    id: 21,
+    recordKey: 'INC-2026-00096',
+    type: 'INCIDENT',
+    title: 'TLS handshake flood targeting mobile Open Banking ingress',
+    description: 'SYN/TLS renegotiation burst triggered WAF scrubbing profile across EU-West edge POPs.',
+    status: 'RESOLVED',
+    priority: 'CRITICAL',
+    service: 'Digital Banking',
+    affectedAsset: 'API-GW-PROD',
+    owner: 'Network Security',
+    requester: 'waf-soc@bank.local',
+    dueDate: utcDateHourIso(3, 12, 0),
+    mttdMinutes: 5,
+    mttrMinutes: 39,
+    slaTargetMinutes: 60,
+    createdAt: utcDateHourIso(3, 10, 42),
+    updatedAt: utcDateHourIso(3, 11, 21),
+    version: 2,
+  },
+  {
+    id: 22,
+    recordKey: 'INC-2026-00097',
+    type: 'INCIDENT',
+    title: 'SWIFT ISO 20022 outbound batch queue backlog',
+    description: 'MQ message consumer stalled on secondary HSM signing node before regional clearing cutoff.',
+    status: 'RESOLVED',
+    priority: 'HIGH',
+    service: 'Payment Gateway',
+    affectedAsset: 'SWIFT-GW-01',
+    owner: 'Payment Security',
+    requester: 'treasury-noc@bank.local',
+    dueDate: utcDateHourIso(1, 23, 30),
+    mttdMinutes: 7,
+    mttrMinutes: 46,
+    slaTargetMinutes: 120,
+    createdAt: utcDateHourIso(1, 20, 50),
+    updatedAt: utcDateHourIso(1, 21, 36),
+    version: 2,
+  },
+  {
+    id: 23,
+    recordKey: 'INC-2026-00098',
+    type: 'INCIDENT',
+    title: 'Biometric OTP fallback surge on retail mobile banking',
+    description: 'Regional telecom SMS delay elevated fallback challenge rate and fraud scoring queue depth.',
+    status: 'IN_PROGRESS',
+    priority: 'HIGH',
+    service: 'Digital Banking',
+    affectedAsset: 'IAM-IDP-01',
+    owner: 'Digital Operations',
+    requester: 'soc@bank.local',
+    dueDate: nowIso(60 * 5),
+    mttdMinutes: 6,
+    mttrMinutes: 29,
+    slaTargetMinutes: 120,
+    createdAt: utcDateHourIso(2, 9, 45),
+    updatedAt: utcDateHourIso(2, 10, 14),
+    version: 1,
+  },
+  {
+    id: 24,
+    recordKey: 'INC-2026-00099',
+    type: 'INCIDENT',
+    title: 'ATM switching HSM MAC verification retry spike',
+    description: 'Intermittent PIN-block verification retries observed on switch node B during peak evening cash-out.',
+    status: 'RESOLVED',
+    priority: 'HIGH',
+    service: 'Card & ATM Switching',
+    affectedAsset: 'ATM-SW-PROD-01',
+    owner: 'Card Operations',
+    requester: 'switch-mon@bank.local',
+    dueDate: utcDateHourIso(4, 22, 0),
+    mttdMinutes: 4,
+    mttrMinutes: 35,
+    slaTargetMinutes: 120,
+    createdAt: utcDateHourIso(4, 18, 25),
+    updatedAt: utcDateHourIso(4, 19, 0),
+    version: 2,
+  },
+  {
+    id: 25,
+    recordKey: 'INC-2026-00100',
+    type: 'INCIDENT',
+    title: 'Blocked unsigned PowerShell script on treasury workstation',
+    description: 'EDR sensor quarantined macro-invoked script and isolated host VLAN pending triage.',
+    status: 'RESOLVED',
+    priority: 'HIGH',
+    service: 'Treasury Operations',
+    affectedAsset: 'TREASURY-WS-09',
+    owner: 'Endpoint Security',
+    requester: 'edr-agent@bank.local',
+    dueDate: utcDateHourIso(5, 13, 0),
+    mttdMinutes: 2,
+    mttrMinutes: 21,
+    slaTargetMinutes: 120,
+    createdAt: utcDateHourIso(5, 10, 15),
+    updatedAt: utcDateHourIso(5, 10, 36),
+    version: 2,
+  },
+  {
+    id: 26,
+    recordKey: 'INC-2026-00101',
+    type: 'INCIDENT',
+    title: 'Unmasked PAN pattern blocked in BI staging export',
+    description: 'Enterprise DLP halted scheduled sandbox ETL job and masked offending columns.',
+    status: 'OPEN',
+    priority: 'MEDIUM',
+    service: 'Data & Analytics',
+    affectedAsset: 'BI-SANDBOX-03',
+    owner: 'Data Governance',
+    requester: 'dlp-team@bank.local',
+    dueDate: nowIso(60 * 14),
+    mttdMinutes: 11,
+    mttrMinutes: 27,
+    slaTargetMinutes: 240,
+    createdAt: utcDateHourIso(1, 22, 5),
+    updatedAt: utcDateHourIso(1, 22, 32),
+    version: 1,
+  },
+  {
+    id: 27,
+    recordKey: 'INC-2026-00102',
+    type: 'INCIDENT',
+    title: 'Pre-market clearing file SFTP checksum mismatch',
+    description: 'Automated retry resolved partial file transfer from clearing partner without settlement delay.',
+    status: 'CLOSED',
+    priority: 'MEDIUM',
+    service: 'Third-party Integration',
+    affectedAsset: 'PARTNER-SFTP-01',
+    owner: 'Payment Security',
+    requester: 'batch-ops@bank.local',
+    dueDate: utcDateHourIso(3, 10, 0),
+    mttdMinutes: 8,
+    mttrMinutes: 19,
+    slaTargetMinutes: 240,
+    createdAt: utcDateHourIso(3, 6, 30),
+    updatedAt: utcDateHourIso(3, 6, 49),
+    version: 2,
+  },
+  {
+    id: 28,
+    recordKey: 'INC-2026-00103',
+    type: 'INCIDENT',
+    title: 'Expired partner TLS leaf certificate warning on sandbox webhook',
+    description: 'Non-critical partner sandbox endpoint flagged ahead of production cutover.',
+    status: 'CLOSED',
+    priority: 'LOW',
+    service: 'Third-party Integration',
+    affectedAsset: 'PARTNER-API-01',
+    owner: 'Network Security',
+    requester: 'ids-sensor@bank.local',
+    dueDate: utcDateHourIso(6, 16, 0),
+    mttdMinutes: 9,
+    mttrMinutes: 16,
+    slaTargetMinutes: 480,
+    createdAt: utcDateHourIso(6, 2, 40),
+    updatedAt: utcDateHourIso(6, 2, 56),
+    version: 1,
+  },
+  {
+    id: 29,
+    recordKey: 'PAT-2026-00028',
+    type: 'PATCH',
+    title: 'Oracle 19c Q4 Security Patch Update (PSU)',
+    description: 'Database PSU resolving CVE-2026-21408 TNS TLS listener vulnerability across CBS RAC.',
+    status: 'PENDING_APPROVAL',
+    priority: 'CRITICAL',
+    service: 'Core Banking',
+    affectedAsset: 'CBS-DB-PROD-01',
+    owner: 'Database Operations',
+    requester: 'db-lead@bank.local',
+    dueDate: nowIso(60 * 24 * 2),
+    cveRef: 'CVE-2026-21408',
+    rolloutRing: 'PROD_CORE',
+    compliancePct: 50,
+    backupVerified: true,
+    createdAt: utcDateHourIso(2, 10, 0),
+    updatedAt: utcDateHourIso(0, 14, 20),
+    version: 1,
+  },
+  {
+    id: 30,
+    recordKey: 'PAT-2026-00031',
+    type: 'PATCH',
+    title: 'ActiveMQ OpenWire 5.18.6 hotfix package',
+    description: 'Patch OpenWire deserialization bypass on Core Integration message broker.',
+    status: 'OPEN',
+    priority: 'CRITICAL',
+    service: 'Integration Bus',
+    affectedAsset: 'AMQ-CORE-01',
+    owner: 'Middleware Ops',
+    requester: 'vuln-mgmt@bank.local',
+    dueDate: nowIso(-60 * 18),
+    cveRef: 'CVE-2026-18842',
+    rolloutRing: 'UAT_CANARY',
+    compliancePct: 25,
+    backupVerified: true,
+    createdAt: utcDateHourIso(4, 15, 0),
+    updatedAt: utcDateHourIso(1, 9, 10),
+    version: 1,
+  },
+  {
+    id: 31,
+    recordKey: 'PAT-2026-00033',
+    type: 'PATCH',
+    title: 'Windows Server 2022 Cumulative Security Update (PAM Vault)',
+    description: 'Apply November cumulative security rollup on hardened Privileged Access Vault cluster.',
+    status: 'IN_REVIEW',
+    priority: 'HIGH',
+    service: 'Identity & IAM',
+    affectedAsset: 'PAM-VAULT-01',
+    owner: 'IAM Engineering',
+    requester: 'patch-ops@bank.local',
+    dueDate: nowIso(60 * 24 * 4),
+    cveRef: 'CVE-2026-20911',
+    rolloutRing: 'PROD_WAVE_1',
+    compliancePct: 75,
+    backupVerified: true,
+    createdAt: utcDateHourIso(3, 11, 30),
+    updatedAt: utcDateHourIso(0, 16, 45),
+    version: 2,
+  },
+  {
+    id: 32,
+    recordKey: 'PAT-2026-00035',
+    type: 'PATCH',
+    title: 'FortiOS 7.4.6 Perimeter WAF & SSL-VPN firmware',
+    description: 'Upgrade perimeter firewall cluster to mitigate SSL-VPN heap overflow advisory.',
+    status: 'APPROVED',
+    priority: 'HIGH',
+    service: 'Network Security',
+    affectedAsset: 'FGT-DMZ-01',
+    owner: 'Network Security',
+    requester: 'netsec-ops@bank.local',
+    dueDate: nowIso(60 * 24 * 1),
+    cveRef: 'CVE-2026-17704',
+    rolloutRing: 'PROD_WAVE_1',
+    compliancePct: 80,
+    backupVerified: true,
+    createdAt: utcDateHourIso(2, 8, 15),
+    updatedAt: utcDateHourIso(0, 12, 0),
+    version: 2,
+  },
+  {
+    id: 33,
+    recordKey: 'PAT-2026-00037',
+    type: 'PATCH',
+    title: 'Kubernetes Envoy proxy HTTP/2 reset hardening',
+    description: 'Upgrade ingress Envoy image to v1.31.3 across EU-West mobile banking clusters.',
+    status: 'RESOLVED',
+    priority: 'MEDIUM',
+    service: 'Digital Banking',
+    affectedAsset: 'API-GW-PROD',
+    owner: 'Digital Operations',
+    requester: 'platform-eng@bank.local',
+    dueDate: utcDateHourIso(1, 18, 0),
+    cveRef: 'CVE-2026-11920',
+    rolloutRing: 'PROD_ALL',
+    compliancePct: 100,
+    backupVerified: true,
+    createdAt: utcDateHourIso(5, 9, 0),
+    updatedAt: utcDateHourIso(1, 17, 10),
+    version: 3,
+  },
+  {
+    id: 34,
+    recordKey: 'SEC-2026-00112',
+    type: 'TICKET',
+    title: 'Validate Oracle TNS listener ACL & mTLS cipher policy',
+    description: 'Restrict CBS-DB-PROD-01 listener ports exclusively to Core App and Standby DR subnets.',
+    status: 'IN_PROGRESS',
+    priority: 'CRITICAL',
+    service: 'Core Banking',
+    affectedAsset: 'CBS-DB-PROD-01',
+    owner: 'Database Operations',
+    requester: 'vuln-mgmt@bank.local',
+    dueDate: nowIso(60 * 20),
+    category: 'Hardening',
+    createdAt: utcDateHourIso(1, 11, 20),
+    updatedAt: utcDateHourIso(0, 15, 0),
+    version: 1,
+  },
+  {
+    id: 35,
+    recordKey: 'SEC-2026-00118',
+    type: 'TICKET',
+    title: 'Segment ActiveMQ management console behind PAM jump host',
+    description: 'Enforce MFA-backed jump host access and disable legacy OpenWire guest listeners.',
+    status: 'NEW',
+    priority: 'CRITICAL',
+    service: 'Integration Bus',
+    affectedAsset: 'AMQ-CORE-01',
+    owner: 'Middleware Ops',
+    requester: 'soc@bank.local',
+    dueDate: nowIso(60 * 12),
+    category: 'Firewall / ACL',
+    createdAt: utcDateHourIso(0, 9, 30),
+    updatedAt: utcDateHourIso(0, 9, 30),
+    version: 0,
+  },
+  {
+    id: 36,
+    recordKey: 'SEC-2026-00119',
+    type: 'TICKET',
+    title: 'Renew *.swift.bank.local HSM signing certificate',
+    description: 'Generate CSR on primary HSM and renew certificate 14 days prior to expiry.',
+    status: 'IN_REVIEW',
+    priority: 'HIGH',
+    service: 'Payment Gateway',
+    affectedAsset: 'SWIFT-GW-01',
+    owner: 'Payment Security',
+    requester: 'pki-auto@bank.local',
+    dueDate: nowIso(60 * 24 * 5),
+    category: 'PKI / Certificate',
+    createdAt: utcDateHourIso(2, 13, 10),
+    updatedAt: utcDateHourIso(0, 11, 45),
+    version: 2,
+  },
+  {
+    id: 37,
+    recordKey: 'SEC-2026-00120',
+    type: 'TICKET',
+    title: 'Provision partner clearing mTLS truststore bundle',
+    description: 'Validate partner client CA chain and stage updated bundle on PARTNER-API-01.',
+    status: 'OPEN',
+    priority: 'HIGH',
+    service: 'Third-party Integration',
+    affectedAsset: 'PARTNER-API-01',
+    owner: 'Network Security',
+    requester: 'treasury-ops@bank.local',
+    dueDate: nowIso(60 * 24 * 3),
+    category: 'PKI / Certificate',
+    createdAt: utcDateHourIso(2, 16, 40),
+    updatedAt: utcDateHourIso(1, 10, 15),
+    version: 1,
+  },
+  {
+    id: 38,
+    recordKey: 'SEC-2026-00124',
+    type: 'TICKET',
+    title: 'Audit EDR exclusion whitelist for Treasury trading terminal',
+    description: 'Confirm signed binary hash restriction and close temporary scanning exception.',
+    status: 'RESOLVED',
+    priority: 'LOW',
+    service: 'Treasury Operations',
+    affectedAsset: 'TREASURY-WS-09',
+    owner: 'Endpoint Security',
+    requester: 'endpoint-ops@bank.local',
+    dueDate: utcDateHourIso(1, 12, 0),
+    category: 'Security Review',
+    createdAt: utcDateHourIso(4, 14, 0),
+    updatedAt: utcDateHourIso(1, 10, 30),
     version: 2,
   },
 ];
@@ -1007,6 +1443,52 @@ function buildCategoryDashboards() {
     )
   );
 
+  const enrichedIncidents = incidentRecords.map((inc) => ({
+    ...inc,
+    shiftWindow: inc.shiftWindow || getUtcShiftWindow(inc.createdAt),
+    dayKey: inc.dayKey || getUtcDayKey(inc.createdAt),
+  }));
+
+  const timeBuckets7d = Array.from({ length: 7 }, (_, i) => {
+    const daysAgo = 6 - i;
+    const d = new Date(Date.now() - daysAgo * 86_400_000);
+    const dayKey = d.toISOString().slice(0, 10);
+    const weekday = d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+    const monthDay = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    return {
+      dayKey,
+      short: daysAgo === 0 ? 'Today' : weekday,
+      label: daysAgo === 0 ? `Today (${monthDay})` : `${weekday} · ${monthDay}`,
+      isToday: daysAgo === 0,
+    };
+  });
+
+  const responseTrend = timeBuckets7d.map((bucket) => {
+    const dayIncidents = enrichedIncidents.filter((inc) => inc.dayKey === bucket.dayKey);
+    const dayAlerts = socAlerts.filter((a) => getUtcDayKey(a.detectedAt) === bucket.dayKey);
+    const critical =
+      dayIncidents.filter((i) => i.priority === 'CRITICAL').length +
+      dayAlerts.filter((a) => a.severity === 'CRITICAL').length;
+    const high =
+      dayIncidents.filter((i) => i.priority === 'HIGH').length +
+      dayAlerts.filter((a) => a.severity === 'HIGH').length;
+    const medium =
+      dayIncidents.filter((i) => i.priority === 'MEDIUM' || i.priority === 'LOW').length +
+      dayAlerts.filter((a) => a.severity === 'MEDIUM' || a.severity === 'LOW').length;
+    const mttrList = dayIncidents.filter((i) => Number.isFinite(i.mttrMinutes));
+    const mttr = mttrList.length
+      ? Math.round(mttrList.reduce((sum, i) => sum + i.mttrMinutes, 0) / mttrList.length)
+      : mttrAvg;
+    return {
+      day: bucket.short,
+      dayKey: bucket.dayKey,
+      critical,
+      high,
+      medium,
+      mttr,
+    };
+  });
+
   return {
     executive: {
       postureScore,
@@ -1040,17 +1522,11 @@ function buildCategoryDashboards() {
       mttrMinutes: mttrAvg,
       slaCompliancePct,
       severityBreakdown,
-      responseTrend: [
-        { day: 'Mon', critical: 1, high: 2, medium: 4, mttr: 41 },
-        { day: 'Tue', critical: 0, high: 3, medium: 5, mttr: 36 },
-        { day: 'Wed', critical: 2, high: 1, medium: 3, mttr: 48 },
-        { day: 'Thu', critical: 1, high: 2, medium: 4, mttr: 33 },
-        { day: 'Fri', critical: 0, high: 2, medium: 3, mttr: 29 },
-        { day: 'Sat', critical: 1, high: 1, medium: 2, mttr: 31 },
-        { day: 'Sun', critical: criticalHighIncidents.length, high: openAlerts.filter((a) => a.severity === 'HIGH').length, medium: 2, mttr: mttrAvg },
-      ],
+      timeBuckets7d,
+      shiftWindows: SHIFT_WINDOWS,
+      responseTrend,
       alerts: socAlerts,
-      incidents: incidentRecords,
+      incidents: enrichedIncidents,
     },
     change: {
       cabPendingCount: cabQueue.length,
@@ -1911,6 +2387,42 @@ const vulnerabilities = [
     linkedRisk: 'RSK-2026-00071',
     owner: 'Digital Operations',
   },
+  {
+    id: 'VUL-2026-0058',
+    cve: 'CVE-2026-20911',
+    title: 'Windows Server Kerberos PAC privilege escalation vector',
+    cvss: 8.1,
+    severity: 'HIGH',
+    asset: 'PAM-VAULT-01',
+    service: 'Identity & IAM',
+    internetExposed: false,
+    exploitability: 'MEDIUM (Internal domain)',
+    status: 'REMEDIATION_IN_PROGRESS',
+    slaDaysRemaining: 4,
+    linkedTicket: 'SEC-2026-00115',
+    linkedPatch: 'PAT-2026-00033',
+    linkedChange: 'CHG-2026-D9F3187C',
+    linkedRisk: 'RSK-2026-00038',
+    owner: 'IAM Engineering',
+  },
+  {
+    id: 'VUL-2026-0061',
+    cve: 'CVE-2026-17704',
+    title: 'FortiOS SSL-VPN portal pre-auth memory disclosure',
+    cvss: 9.3,
+    severity: 'CRITICAL',
+    asset: 'FGT-DMZ-01',
+    service: 'Network Security',
+    internetExposed: true,
+    exploitability: 'HIGH (Patch ready)',
+    status: 'CHANGE_PENDING_CAB',
+    slaDaysRemaining: 1,
+    linkedTicket: 'SEC-2026-00121',
+    linkedPatch: 'PAT-2026-00035',
+    linkedChange: 'CHG-2026-B4E7F912',
+    linkedRisk: 'RSK-2026-00042',
+    owner: 'Network Security',
+  },
 ];
 
 const problems = [
@@ -1949,6 +2461,18 @@ const problems = [
     workaround: 'Dual-person password update checklist executed during quarterly maintenance.',
     linkedChange: 'CHG-2026-D9F3187C',
     owner: 'IAM Engineering',
+  },
+  {
+    id: 'PRB-2026-0021',
+    title: 'Inter-DC IPsec replication packet drops under EOD batch throughput',
+    service: 'Core Banking',
+    relatedIncidents: ['INC-2026-00094', 'INC-2026-00097'],
+    status: 'CLOSED',
+    rootCauseSummary: 'Legacy hardware crypto-offload card exceeded MTU fragmentation budget on Data Guard redo bursts.',
+    fiveWhys: '1) RPO lag alert fired -> 2) TCP retransmissions spiked -> 3) IPsec ESP packet drops -> 4) Asymmetric tunnel MTU -> 5) Hardware offload buffer cap.',
+    workaround: 'Clamp Data Guard redo transport MSS to 1360 bytes until optical DWDM MACsec refresh.',
+    linkedChange: 'CHG-2026-A1B2C3D4',
+    owner: 'Network Security',
   },
 ];
 
@@ -2188,9 +2712,14 @@ function replaceMap(target, entries) {
   }
 }
 
+const SEED_V2_INCIDENTS = records.filter((r) => r.type === 'INCIDENT' && r.id >= 19 && r.id <= 28);
+const SEED_V3_RECORDS = records.filter((r) => r.id >= 29);
+const SEED_V3_VULNS = vulnerabilities.filter((v) => ['VUL-2026-0058', 'VUL-2026-0061'].includes(v.id));
+const SEED_V3_PROBLEMS = problems.filter((p) => p.id === 'PRB-2026-0021');
+
 function snapshotPayload() {
   return {
-    schemaVersion: 1,
+    schemaVersion: 3,
     savedAt: nowIso(),
     nextRecordId,
     records,
@@ -2221,6 +2750,34 @@ function applySnapshot(snap) {
   replaceArray(auditFindings, snap.auditFindings);
   replaceArray(securityExceptions, snap.securityExceptions);
   replaceArray(automationRules, snap.automationRules);
+
+  const ver = snap.schemaVersion || 1;
+  if (ver < 2) {
+    const existingKeys = new Set(records.map((r) => r.recordKey));
+    for (const extra of SEED_V2_INCIDENTS) {
+      if (!existingKeys.has(extra.recordKey)) {
+        records.push({ ...extra });
+      }
+    }
+  }
+  if (ver < 3) {
+    const existingKeys = new Set(records.map((r) => r.recordKey));
+    for (const extra of SEED_V3_RECORDS) {
+      if (!existingKeys.has(extra.recordKey)) {
+        records.push({ ...extra });
+      }
+    }
+    const existingVulns = new Set(vulnerabilities.map((v) => v.id));
+    for (const v of SEED_V3_VULNS) {
+      if (!existingVulns.has(v.id)) vulnerabilities.push({ ...v });
+    }
+    const existingProblems = new Set(problems.map((p) => p.id));
+    for (const p of SEED_V3_PROBLEMS) {
+      if (!existingProblems.has(p.id)) problems.push({ ...p });
+    }
+    const maxId = records.reduce((max, r) => Math.max(max, Number(r.id) || 0), 0);
+    nextRecordId = Math.max(nextRecordId, maxId + 1, 39);
+  }
 }
 
 function persistState() {
@@ -2243,6 +2800,9 @@ function loadPersistedState() {
       const snap = JSON.parse(raw);
       applySnapshot(snap);
       lastPersistedAt = snap.savedAt || nowIso();
+      if ((snap.schemaVersion || 1) < 3) {
+        persistState();
+      }
     } else {
       persistState();
     }

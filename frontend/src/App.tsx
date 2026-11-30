@@ -51,6 +51,7 @@ import {
   getRecords,
   getSummary,
   RecordType,
+  updateRecordStatus,
   updateRiskTreatment,
   WorkRecord,
 } from './api';
@@ -86,14 +87,20 @@ import {
   ProblemRcaView,
   VulnerabilityView,
 } from './EnterpriseModules';
+import {
+  IncidentManagementDashboard,
+  PatchManagementDashboard,
+  SecurityTicketingDashboard,
+} from './ModuleDashboards';
+import { calcPctDelta, TrendIndicator } from './TrendIndicator';
 
 const modules: { key: RecordType; label: string; icon: any; sub: string }[] = [
   { key: 'CHANGE', label: 'Change management', icon: GitPullRequest, sub: 'RFC & approvals' },
-  { key: 'RISK', label: 'Risk register', icon: ShieldAlert, sub: 'Assessment & treatment' },
-  { key: 'INCIDENT', label: 'Incidents', icon: AlertOctagon, sub: 'Response & recovery' },
+  { key: 'INCIDENT', label: 'Incident management', icon: AlertOctagon, sub: 'Response & recovery' },
+  { key: 'RISK', label: 'Risk management', icon: ShieldAlert, sub: 'Assessment & treatment' },
   { key: 'PATCH', label: 'Patch management', icon: PackageCheck, sub: 'Compliance & rollout' },
-  { key: 'TICKET', label: 'Security tickets', icon: Ticket, sub: 'Requests & SLA' },
-  { key: 'ASSET', label: 'CMDB & assets', icon: Boxes, sub: 'Services & dependencies' },
+  { key: 'TICKET', label: 'Security ticketing', icon: Ticket, sub: 'Requests & SLA' },
+  { key: 'ASSET', label: 'Asset & CMDB', icon: Boxes, sub: 'Services & dependencies' },
 ];
 
 const dashboardCategories: {
@@ -233,16 +240,17 @@ const nav = [
     label: 'Operations',
     items: [
       ...modules.map((m) => ({ label: m.label, icon: m.icon, key: m.key })),
-      { label: 'Vulnerabilities', icon: Bug, key: 'VULNERABILITIES' },
-      { label: 'Problem & RCA', icon: GitBranch, key: 'PROBLEMS' },
+      { label: 'Vulnerability management', icon: Bug, key: 'VULNERABILITIES' },
+      { label: 'Problem management', icon: GitBranch, key: 'PROBLEMS' },
+      { label: 'Security operations', icon: ShieldCheck, key: 'SECURITY_OPS' },
     ],
   },
   {
     label: 'Governance',
     items: [
-      { label: 'Compliance', icon: Shield, key: 'COMPLIANCE' },
+      { label: 'Compliance & audit', icon: Shield, key: 'COMPLIANCE' },
       { label: 'Audit evidence', icon: FileWarning, key: 'AUDIT' },
-      { label: 'Integrations', icon: CloudCog, key: 'INTEGRATIONS' },
+      { label: 'Integrations & SOAR', icon: CloudCog, key: 'INTEGRATIONS' },
       { label: 'On-prem & live ops', icon: Server, key: 'DEPLOYMENT' },
     ],
   },
@@ -418,6 +426,18 @@ export default function App() {
     }
   };
 
+  const handleUpdateIncidentStatus = async (incident: WorkRecord, nextStatus: string) => {
+    setBusyId(String(incident.id));
+    try {
+      await updateRecordStatus(incident, nextStatus);
+      await loadWorkspaceData();
+    } catch {
+      setError('Unable to update incident status.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleEnterpriseAction = async (id: string, fn: () => Promise<unknown>, errMsg: string) => {
     setBusyId(id);
     try {
@@ -430,6 +450,11 @@ export default function App() {
     }
   };
 
+  const openCreateFor = (type: RecordType) => {
+    setForm((prev) => ({ ...prev, type }));
+    setModal(true);
+  };
+
   const title =
     current?.label ||
     currentCategory?.label ||
@@ -440,8 +465,9 @@ export default function App() {
       APPROVALS: 'My approvals & workflow engine',
       CALENDAR: 'Change calendar & blackout windows',
       VULNERABILITIES: 'Vulnerability management',
-      PROBLEMS: 'Problem & root cause management',
-      COMPLIANCE: 'Compliance & governance',
+      PROBLEMS: 'Problem management',
+      SECURITY_OPS: 'Security operations',
+      COMPLIANCE: 'Compliance & audit',
       AUDIT: 'Audit evidence & findings',
       INTEGRATIONS: 'Integrations & automation',
       DEPLOYMENT: 'On-premises deployment & live operations',
@@ -658,6 +684,22 @@ export default function App() {
               <SocDashboard
                 data={dashData.soc}
                 onAlertAction={handleAlertAction}
+                onUpdateIncidentStatus={handleUpdateIncidentStatus}
+                securityOps={
+                  enterpriseData
+                    ? {
+                        integrations: enterpriseData.integrations,
+                        automationRules: enterpriseData.automationRules,
+                      }
+                    : undefined
+                }
+                onRunAutomation={(id) =>
+                  handleEnterpriseAction(
+                    id,
+                    () => runAutomationRule(id),
+                    'Unable to trigger SOAR playbook.'
+                  )
+                }
                 busyId={busyId}
                 onNavigate={setActive}
               />
@@ -786,6 +828,58 @@ export default function App() {
                   'Unable to test automation rule.'
                 )
               }
+              busyId={busyId}
+            />
+          ) : active === 'SECURITY_OPS' && dashData ? (
+            <SocDashboard
+              data={dashData.soc}
+              onAlertAction={handleAlertAction}
+              onUpdateIncidentStatus={handleUpdateIncidentStatus}
+              securityOps={
+                enterpriseData
+                  ? {
+                      integrations: enterpriseData.integrations,
+                      automationRules: enterpriseData.automationRules,
+                    }
+                  : undefined
+              }
+              onRunAutomation={(id) =>
+                handleEnterpriseAction(
+                  id,
+                  () => runAutomationRule(id),
+                  'Unable to trigger SOAR playbook.'
+                )
+              }
+              busyId={busyId}
+              onNavigate={setActive}
+            />
+          ) : active === 'INCIDENT' ? (
+            <IncidentManagementDashboard
+              records={records}
+              onUpdateStatus={handleUpdateIncidentStatus}
+              onCreateNew={() => openCreateFor('INCIDENT')}
+              onNavigate={setActive}
+              busyId={busyId}
+            />
+          ) : active === 'RISK' && dashData ? (
+            <RiskDashboard
+              data={dashData.risk}
+              onUpdateTreatment={handleRiskTreatment}
+              onCreateRisk={() => openCreateFor('RISK')}
+              busyId={busyId}
+            />
+          ) : active === 'PATCH' ? (
+            <PatchManagementDashboard
+              records={records}
+              onUpdateStatus={handleUpdateIncidentStatus}
+              onCreateNew={() => openCreateFor('PATCH')}
+              busyId={busyId}
+            />
+          ) : active === 'TICKET' ? (
+            <SecurityTicketingDashboard
+              records={records}
+              onUpdateStatus={handleUpdateIncidentStatus}
+              onCreateNew={() => openCreateFor('TICKET')}
               busyId={busyId}
             />
           ) : active === 'DEPLOYMENT' ? (
@@ -938,22 +1032,48 @@ function AdminDashboard({ summary, records, dashData, setActive, loading }: any)
   );
   const types = ['CHANGE', 'INCIDENT', 'RISK', 'PATCH', 'TICKET', 'ASSET'];
 
-  const categorySummaries: Record<DashboardCategory, { metric: string; label: string }> = {
+  const execPrev =
+    dashData?.executive.postureTrend?.length >= 2
+      ? dashData.executive.postureTrend[dashData.executive.postureTrend.length - 2]
+      : { month: 'Oct', posture: 83 };
+
+  const categorySummaries: Record<
+    DashboardCategory,
+    { metric: string; label: string; trendPct: number; higherIsBetter: boolean; period: string }
+  > = {
     EXECUTIVE: {
       metric: dashData ? `${dashData.executive.postureScore}%` : '—',
       label: dashData ? `${dashData.executive.compliancePct}% compliance` : 'Security posture',
+      trendPct: dashData ? calcPctDelta(dashData.executive.postureScore, execPrev.posture) : 0,
+      higherIsBetter: true,
+      period: `vs ${execPrev.month}`,
     },
     SOC: {
       metric: dashData ? `${dashData.soc.openAlertsCount}` : `${critical.length}`,
       label: dashData ? `MTTR ${dashData.soc.mttrMinutes}m` : 'Open alerts',
+      trendPct: dashData
+        ? calcPctDelta(dashData.soc.openAlertsCount, 6)
+        : calcPctDelta(critical.length, 4),
+      higherIsBetter: false,
+      period: 'vs prev 7d',
     },
     CHANGE_DASH: {
       metric: dashData ? `${dashData.change.cabPendingCount}` : `${changes.length}`,
       label: dashData ? `${dashData.change.upcomingCount} upcoming` : 'CAB queue',
+      trendPct: dashData
+        ? calcPctDelta(dashData.change.cabPendingCount, 4)
+        : calcPctDelta(changes.length, 5),
+      higherIsBetter: false,
+      period: 'vs last cycle',
     },
     RISK_DASH: {
       metric: dashData ? `${dashData.risk.overdueCount}` : `${highRisk.length}`,
       label: dashData ? `${dashData.risk.avgTreatmentProgress}% treated` : 'Overdue risks',
+      trendPct: dashData
+        ? calcPctDelta(dashData.risk.overdueCount, 4)
+        : calcPctDelta(highRisk.length, 6),
+      higherIsBetter: false,
+      period: 'vs last month',
     },
   };
 
@@ -1015,6 +1135,11 @@ function AdminDashboard({ summary, records, dashData, setActive, loading }: any)
               </div>
               <b>{cat.label}</b>
               <p>{cat.desc}</p>
+              <TrendIndicator
+                changePct={summaryInfo.trendPct}
+                higherIsBetter={summaryInfo.higherIsBetter}
+                period={summaryInfo.period}
+              />
               <div className="category-launch-foot">
                 <span className="tabular-nums">{summaryInfo.label}</span>
                 <ArrowRight size={14} />
@@ -1028,6 +1153,9 @@ function AdminDashboard({ summary, records, dashData, setActive, loading }: any)
         <Insight
           label="Open work items"
           value={open}
+          trendPct={calcPctDelta(open, 28)}
+          higherIsBetter={false}
+          trendPeriod="vs prev 7d"
           detail="Across all modules"
           icon={ClipboardCheck}
           tone="blue"
@@ -1036,6 +1164,9 @@ function AdminDashboard({ summary, records, dashData, setActive, loading }: any)
         <Insight
           label="Critical incidents"
           value={critical.length}
+          trendPct={calcPctDelta(critical.length, 4)}
+          higherIsBetter={false}
+          trendPeriod="vs prev 7d"
           detail="Requires immediate review"
           icon={AlertOctagon}
           tone="red"
@@ -1044,6 +1175,9 @@ function AdminDashboard({ summary, records, dashData, setActive, loading }: any)
         <Insight
           label="Awaiting action"
           value={pending.length}
+          trendPct={calcPctDelta(pending.length, 11)}
+          higherIsBetter={false}
+          trendPeriod="vs prev 7d"
           detail="New or pending workflow"
           icon={Clock3}
           tone="amber"
@@ -1052,6 +1186,9 @@ function AdminDashboard({ summary, records, dashData, setActive, loading }: any)
         <Insight
           label="High / critical risks"
           value={highRisk.length}
+          trendPct={calcPctDelta(highRisk.length, 7)}
+          higherIsBetter={false}
+          trendPeriod="vs last month"
           detail="Open risk exposure"
           icon={ShieldAlert}
           tone="purple"
@@ -1275,6 +1412,13 @@ function UserDashboard({ records, setActive, onCreate }: any) {
             visible.filter((r: WorkRecord) => !['CLOSED', 'RESOLVED', 'COMPLETED'].includes(r.status))
               .length
           }
+          trendPct={calcPctDelta(
+            visible.filter((r: WorkRecord) => !['CLOSED', 'RESOLVED', 'COMPLETED'].includes(r.status))
+              .length,
+            4
+          )}
+          higherIsBetter={false}
+          trendPeriod="vs last week"
           detail="Requests in progress"
           icon={ClipboardCheck}
           tone="blue"
@@ -1283,6 +1427,9 @@ function UserDashboard({ records, setActive, onCreate }: any) {
         <Insight
           label="Awaiting my action"
           value={pending.length}
+          trendPct={calcPctDelta(pending.length, 3)}
+          higherIsBetter={false}
+          trendPeriod="vs last week"
           detail="Approval or information needed"
           icon={Clock3}
           tone="amber"
@@ -1294,6 +1441,13 @@ function UserDashboard({ records, setActive, onCreate }: any) {
             visible.filter((r: WorkRecord) => ['CLOSED', 'RESOLVED', 'COMPLETED'].includes(r.status))
               .length
           }
+          trendPct={calcPctDelta(
+            visible.filter((r: WorkRecord) => ['CLOSED', 'RESOLVED', 'COMPLETED'].includes(r.status))
+              .length,
+            1
+          )}
+          higherIsBetter={true}
+          trendPeriod="vs last week"
           detail="Completed work"
           icon={CheckCircle}
           tone="green"
@@ -1384,7 +1538,17 @@ function UserDashboard({ records, setActive, onCreate }: any) {
   );
 }
 
-function Insight({ label, value, detail, icon: Icon, tone, onClick }: any) {
+function Insight({
+  label,
+  value,
+  detail,
+  icon: Icon,
+  tone,
+  onClick,
+  trendPct,
+  higherIsBetter = true,
+  trendPeriod,
+}: any) {
   return (
     <button className="insight-card" onClick={onClick}>
       <div className={`insight-icon ${tone}`}>
@@ -1392,6 +1556,13 @@ function Insight({ label, value, detail, icon: Icon, tone, onClick }: any) {
       </div>
       <div className="insight-label">{label}</div>
       <div className="insight-value tabular-nums">{value}</div>
+      {trendPct !== undefined && (
+        <TrendIndicator
+          changePct={trendPct}
+          higherIsBetter={higherIsBetter}
+          period={trendPeriod}
+        />
+      )}
       <div className="insight-detail">{detail}</div>
       <ArrowUpRight className="insight-arrow" size={15} />
     </button>

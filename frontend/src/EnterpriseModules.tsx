@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
+  AlertOctagon,
   AlertTriangle,
   ArrowRight,
+  ArrowUpRight,
+  Bug,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   CloudCog,
+  Database,
   FileWarning,
   GitBranch,
   GitPullRequest,
@@ -13,13 +18,24 @@ import {
   LockKeyhole,
   Play,
   Plus,
+  Search,
   Shield,
   ShieldAlert,
   ShieldCheck,
+  TrendingUp,
   Users,
   Workflow,
   X,
 } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   assessChange,
   closeChange,
@@ -36,6 +52,7 @@ import {
   EnterpriseOverviewData,
   getChangeHistory,
 } from './enterpriseApi';
+import { calcPctDelta, TrendIndicator } from './TrendIndicator';
 
 function formatStatus(s: string) {
   return s.replaceAll('_', ' ').toLowerCase();
@@ -167,6 +184,8 @@ export function ChangeWorkspaceView({
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const [showNewRfc, setShowNewRfc] = useState(false);
+  const [rfcSearch, setRfcSearch] = useState('');
+  const [rfcFilter, setRfcFilter] = useState<'ALL' | 'PENDING_APPROVAL' | 'SCHEDULED' | 'COMPLETED' | 'FAILED'>('ALL');
   const [rfcForm, setRfcForm] = useState({
     title: '',
     description: '',
@@ -184,6 +203,67 @@ export function ChangeWorkspaceView({
   });
 
   const selectedChange = data.allChanges.find((c) => c.id === selectedId) || null;
+
+  const cabPendingCount = useMemo(
+    () => data.allChanges.filter((c) => c.status === 'PENDING_APPROVAL').length,
+    [data.allChanges]
+  );
+  const scheduledCount = useMemo(
+    () => data.allChanges.filter((c) => ['SCHEDULED', 'APPROVED', 'IMPLEMENTING'].includes(c.status)).length,
+    [data.allChanges]
+  );
+  const completedCount = useMemo(
+    () => data.allChanges.filter((c) => c.status === 'COMPLETED').length,
+    [data.allChanges]
+  );
+  const failedCount = useMemo(
+    () => data.allChanges.filter((c) => c.status === 'FAILED').length,
+    [data.allChanges]
+  );
+  const successRate = completedCount + failedCount > 0
+    ? Math.round((completedCount / (completedCount + failedCount)) * 100)
+    : 100;
+
+  const changeChartData = useMemo(() => {
+    const byType = new Map<string, { type: string; active: number; completed: number }>();
+    for (const c of data.allChanges) {
+      const label = formatStatus(c.changeType);
+      const entry = byType.get(label) || { type: label, active: 0, completed: 0 };
+      if (['COMPLETED', 'CLOSED'].includes(c.status)) entry.completed += 1;
+      else entry.active += 1;
+      byType.set(label, entry);
+    }
+    return Array.from(byType.values());
+  }, [data.allChanges]);
+
+  const stageSummary = useMemo(() => {
+    const groups = [
+      { label: 'Draft & Risk Assessment', statuses: ['DRAFT', 'ASSESSMENT'], cls: 'bar-blue' },
+      { label: 'Pending CAB / Stage Approval', statuses: ['PENDING_APPROVAL'], cls: 'bar-amber' },
+      { label: 'Scheduled & Implementing', statuses: ['APPROVED', 'SCHEDULED', 'IMPLEMENTING', 'VERIFYING'], cls: 'bar-blue' },
+      { label: 'Completed Successfully', statuses: ['COMPLETED'], cls: 'bar-green' },
+      { label: 'Failed / Rolled Back', statuses: ['FAILED', 'REJECTED'], cls: 'bar-red' },
+    ];
+    return groups.map((g) => {
+      const count = data.allChanges.filter((c) => g.statuses.includes(c.status)).length;
+      const pct = data.allChanges.length ? Math.round((count / data.allChanges.length) * 100) : 0;
+      return { ...g, count, pct };
+    });
+  }, [data.allChanges]);
+
+  const filteredChanges = useMemo(() => {
+    const q = rfcSearch.trim().toLowerCase();
+    return data.allChanges.filter((c) => {
+      if (rfcFilter === 'PENDING_APPROVAL' && c.status !== 'PENDING_APPROVAL') return false;
+      if (rfcFilter === 'SCHEDULED' && !['SCHEDULED', 'APPROVED', 'IMPLEMENTING'].includes(c.status)) return false;
+      if (rfcFilter === 'COMPLETED' && c.status !== 'COMPLETED') return false;
+      if (rfcFilter === 'FAILED' && c.status !== 'FAILED') return false;
+      if (!q) return true;
+      return `${c.changeKey} ${c.title} ${c.businessService || ''} ${c.affectedAssets || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [data.allChanges, rfcFilter, rfcSearch]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -237,6 +317,125 @@ export function ChangeWorkspaceView({
 
   return (
     <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon blue">
+            <GitPullRequest size={18} />
+          </div>
+          <div className="insight-label">Controlled RFCs</div>
+          <div className="insight-value tabular-nums">{data.allChanges.length}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.allChanges.length, 9)}
+            higherIsBetter={true}
+            period="vs last cycle"
+          />
+          <div className="insight-detail">Core, digital &amp; security changes</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon amber">
+            <ClipboardCheck size={18} />
+          </div>
+          <div className="insight-label">Pending CAB approvals</div>
+          <div className="insight-value tabular-nums">{cabPendingCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(cabPendingCount, 4)}
+            higherIsBetter={false}
+            period="vs last cycle"
+          />
+          <div className="insight-detail">Maker-checker enforced</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon purple">
+            <CalendarClock size={18} />
+          </div>
+          <div className="insight-label">Scheduled windows</div>
+          <div className="insight-value tabular-nums">{scheduledCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(scheduledCount, 2)}
+            higherIsBetter={true}
+            period="vs last cycle"
+          />
+          <div className="insight-detail">Collision-checked vs CBS freeze</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon green">
+            <CheckCircle2 size={18} />
+          </div>
+          <div className="insight-label">Change success rate</div>
+          <div className="insight-value tabular-nums">{successRate}%</div>
+          <TrendIndicator
+            changePct={calcPctDelta(successRate, 82)}
+            higherIsBetter={true}
+            period="vs last cycle"
+          />
+          <div className="insight-detail tabular-nums">
+            {completedCount} completed · {failedCount} rolled back
+          </div>
+        </div>
+      </div>
+
+      {mode === 'CHANGE' && (
+        <div className="admin-grid">
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h3>
+                  <GitPullRequest size={16} /> Change portfolio by domain category
+                </h3>
+                <p>Active in-flight RFCs versus completed production changes</p>
+              </div>
+              <button className="btn-primary" onClick={() => setShowNewRfc(true)}>
+                <Plus size={15} /> New full RFC
+              </button>
+            </div>
+            <div className="chart-box">
+              <ResponsiveContainer width="100%" height={225}>
+                <BarChart data={changeChartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
+                  <XAxis dataKey="type" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                  <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
+                  <Bar dataKey="active" name="Active / Pending" stackId="chg" fill="#2866d8" />
+                  <Bar dataKey="completed" name="Completed" stackId="chg" fill="#29bd83" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h3>
+                  <Workflow size={16} /> RFC lifecycle stage pipeline
+                </h3>
+                <p>Distribution across CAB approval, execution, and PIR closure gates</p>
+              </div>
+            </div>
+            <div className="framework-list">
+              {stageSummary.map((st) => (
+                <div className="framework-row" key={st.label}>
+                  <div className="framework-top">
+                    <div>
+                      <b>{st.label}</b>
+                      <span className="cat-meta-text tabular-nums">{st.count} RFCs</span>
+                    </div>
+                    <div className="framework-score tabular-nums">
+                      <strong>{st.pct}%</strong>
+                    </div>
+                  </div>
+                  <div className="progress-track">
+                    <span className={st.cls} style={{ width: `${Math.max(4, st.pct)}%` }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
       <div className="admin-grid second-row">
         <section className="panel">
           <div className="panel-head">
@@ -246,9 +445,11 @@ export function ChangeWorkspaceView({
               </h3>
               <p>Scheduled production implementations vs protected banking freeze windows</p>
             </div>
-            <button className="btn-primary" onClick={() => setShowNewRfc(true)}>
-              <Plus size={15} /> New full RFC
-            </button>
+            {mode === 'CALENDAR' && (
+              <button className="btn-primary" onClick={() => setShowNewRfc(true)}>
+                <Plus size={15} /> New full RFC
+              </button>
+            )}
           </div>
           <div className="compact-list">
             {scheduled.map((c) => (
@@ -314,7 +515,41 @@ export function ChangeWorkspaceView({
                 history.
               </p>
             </div>
-            <span className="data-tag tabular-nums">{data.allChanges.length} RFCs</span>
+            <div className="heatmap-head-controls">
+              <div className="seg-filter" role="tablist" aria-label="Filter RFCs">
+                {(
+                  [
+                    { id: 'ALL', label: `All (${data.allChanges.length})` },
+                    { id: 'PENDING_APPROVAL', label: `Pending CAB (${cabPendingCount})` },
+                    { id: 'SCHEDULED', label: 'Scheduled' },
+                    { id: 'COMPLETED', label: 'Completed' },
+                    { id: 'FAILED', label: 'Failed' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={rfcFilter === tab.id ? 'active' : ''}
+                    onClick={() => setRfcFilter(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="table-toolbar">
+            <div className="search-box">
+              <Search size={16} />
+              <input
+                value={rfcSearch}
+                onChange={(e) => setRfcSearch(e.target.value)}
+                placeholder="Search RFC key, service, affected asset or title..."
+              />
+            </div>
+            <span className="cat-meta-text tabular-nums">
+              Showing {filteredChanges.length} of {data.allChanges.length} RFCs
+            </span>
           </div>
           <div className="table-wrap">
             <table>
@@ -329,28 +564,36 @@ export function ChangeWorkspaceView({
                 </tr>
               </thead>
               <tbody>
-                {data.allChanges.map((c) => (
-                  <tr key={c.id} onClick={() => setSelectedId(c.id)}>
-                    <td>
-                      <b className="record-key tabular-nums">{c.changeKey}</b>
-                      <small>{c.requester}</small>
+                {filteredChanges.length ? (
+                  filteredChanges.map((c) => (
+                    <tr key={c.id} onClick={() => setSelectedId(c.id)}>
+                      <td>
+                        <b className="record-key tabular-nums">{c.changeKey}</b>
+                        <small>{c.requester}</small>
+                      </td>
+                      <td>
+                        <b className="record-title">{c.title}</b>
+                        <small>
+                          {c.businessService} · {c.affectedAssets || c.affectedSystem}
+                        </small>
+                      </td>
+                      <td>{formatStatus(c.changeType)}</td>
+                      <td className="tabular-nums">{c.riskScore ?? 'Pending'}</td>
+                      <td>
+                        <span className={`status-pill ${c.status.toLowerCase()}`}>
+                          {formatStatus(c.status)}
+                        </span>
+                      </td>
+                      <td>{c.backupVerified ? 'Verified' : 'Required'}</td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={6} className="empty">
+                      No change requests match the selected filter.
                     </td>
-                    <td>
-                      <b className="record-title">{c.title}</b>
-                      <small>
-                        {c.businessService} · {c.affectedAssets || c.affectedSystem}
-                      </small>
-                    </td>
-                    <td>{formatStatus(c.changeType)}</td>
-                    <td className="tabular-nums">{c.riskScore ?? 'Pending'}</td>
-                    <td>
-                      <span className={`status-pill ${c.status.toLowerCase()}`}>
-                        {formatStatus(c.status)}
-                      </span>
-                    </td>
-                    <td>{c.backupVerified ? 'Verified' : 'Required'}</td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>
@@ -701,9 +944,136 @@ export function ChangeWorkspaceView({
 
 export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
   const [selectedAsset, setSelectedAsset] = useState<CmdbAsset>(data.cmdbAssets[0]);
+  const [ciSearch, setCiSearch] = useState('');
+  const [ciFilter, setCiFilter] = useState<'ALL' | 'TIER-0' | 'TIER-1' | 'ATTENTION'>('ALL');
+
+  const tier0Count = useMemo(
+    () => data.cmdbAssets.filter((a) => a.criticality === 'TIER-0').length,
+    [data.cmdbAssets]
+  );
+  const backupVerifiedPct = useMemo(() => {
+    if (!data.cmdbAssets.length) return 100;
+    const ok = data.cmdbAssets.filter(
+      (a) => a.backupStatus.includes('VERIFIED') || a.backupStatus.includes('REPLICATED')
+    ).length;
+    return Math.round((ok / data.cmdbAssets.length) * 100);
+  }, [data.cmdbAssets]);
+  const patchCompliantCount = useMemo(
+    () => data.cmdbAssets.filter((a) => a.patchStatus === 'COMPLIANT').length,
+    [data.cmdbAssets]
+  );
+  const attentionCount = useMemo(
+    () =>
+      data.cmdbAssets.filter(
+        (a) =>
+          a.patchStatus !== 'COMPLIANT' ||
+          a.eolStatus.includes('REVIEW') ||
+          a.vulnStatus.includes('CRITICAL')
+      ).length,
+    [data.cmdbAssets]
+  );
+
+  const zoneData = useMemo(() => {
+    const map = new Map<string, { zone: string; tier0: number; tier1: number }>();
+    for (const a of data.cmdbAssets) {
+      const z = a.zone;
+      const entry = map.get(z) || { zone: z, tier0: 0, tier1: 0 };
+      if (a.criticality === 'TIER-0') entry.tier0 += 1;
+      else entry.tier1 += 1;
+      map.set(z, entry);
+    }
+    return Array.from(map.values());
+  }, [data.cmdbAssets]);
+
+  const filteredAssets = useMemo(() => {
+    const q = ciSearch.trim().toLowerCase();
+    return data.cmdbAssets.filter((a) => {
+      if (ciFilter === 'TIER-0' && a.criticality !== 'TIER-0') return false;
+      if (ciFilter === 'TIER-1' && a.criticality !== 'TIER-1') return false;
+      if (
+        ciFilter === 'ATTENTION' &&
+        a.patchStatus === 'COMPLIANT' &&
+        !a.eolStatus.includes('REVIEW') &&
+        !a.vulnStatus.includes('CRITICAL')
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return `${a.assetId} ${a.name} ${a.type} ${a.zone} ${a.ip} ${a.service}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [data.cmdbAssets, ciFilter, ciSearch]);
 
   return (
     <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon blue">
+            <Database size={18} />
+          </div>
+          <div className="insight-label">Tier-0 / Tier-1 CIs</div>
+          <div className="insight-value tabular-nums">{data.cmdbAssets.length}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.cmdbAssets.length, 6)}
+            higherIsBetter={true}
+            period="vs last audit"
+          />
+          <div className="insight-detail tabular-nums">
+            {tier0Count} Tier-0 mission-critical systems
+          </div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon green">
+            <ShieldCheck size={18} />
+          </div>
+          <div className="insight-label">Backup verified</div>
+          <div className="insight-value tabular-nums">{backupVerifiedPct}%</div>
+          <TrendIndicator
+            changePct={calcPctDelta(backupVerifiedPct, 85)}
+            higherIsBetter={true}
+            period="vs last audit"
+          />
+          <div className="insight-detail">Continuous snapshot &amp; DR sync</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon purple">
+            <CheckCircle2 size={18} />
+          </div>
+          <div className="insight-label">Patch compliant CIs</div>
+          <div className="insight-value tabular-nums">
+            {patchCompliantCount}/{data.cmdbAssets.length}
+          </div>
+          <TrendIndicator
+            changePct={calcPctDelta(
+              data.cmdbAssets.length
+                ? Math.round((patchCompliantCount / data.cmdbAssets.length) * 100)
+                : 100,
+              64
+            )}
+            higherIsBetter={true}
+            period="vs last audit"
+          />
+          <div className="insight-detail">Baseline hardening &amp; OS level</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon amber">
+            <AlertTriangle size={18} />
+          </div>
+          <div className="insight-label">CIs needing attention</div>
+          <div className="insight-value tabular-nums">{attentionCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(attentionCount, 4)}
+            higherIsBetter={false}
+            period="vs last audit"
+          />
+          <div className="insight-detail">Pending patch, CVE or EOSL review</div>
+        </div>
+      </div>
+
       <section className="panel" style={{ marginBottom: 18 }}>
         <div className="panel-head">
           <div>
@@ -747,6 +1117,38 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
               <h3>CMDB banking asset inventory</h3>
               <p>IP address, network zone, backup verification, patch and EOL status</p>
             </div>
+            <div className="seg-filter" role="tablist" aria-label="Filter CMDB assets">
+              {(
+                [
+                  { id: 'ALL', label: 'All CIs' },
+                  { id: 'TIER-0', label: 'Tier-0' },
+                  { id: 'TIER-1', label: 'Tier-1' },
+                  { id: 'ATTENTION', label: `Attention (${attentionCount})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={ciFilter === tab.id ? 'active' : ''}
+                  onClick={() => setCiFilter(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="table-toolbar">
+            <div className="search-box">
+              <Search size={16} />
+              <input
+                value={ciSearch}
+                onChange={(e) => setCiSearch(e.target.value)}
+                placeholder="Search hostname, IP, security zone or service..."
+              />
+            </div>
+            <span className="cat-meta-text tabular-nums">
+              {filteredAssets.length} CIs shown
+            </span>
           </div>
           <div className="table-wrap">
             <table>
@@ -761,7 +1163,7 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
                 </tr>
               </thead>
               <tbody>
-                {data.cmdbAssets.map((a) => (
+                {filteredAssets.map((a) => (
                   <tr
                     key={a.assetId}
                     className={selectedAsset.assetId === a.assetId ? 'row-selected' : ''}
@@ -790,46 +1192,82 @@ export function CmdbDependencyView({ data }: { data: EnterpriseOverviewData }) {
           </div>
         </section>
 
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h3>Selected CI profile</h3>
-              <p>{selectedAsset.assetId} · {selectedAsset.service}</p>
+        <div className="cat-stack" style={{ gap: 18 }}>
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h3>Selected CI profile</h3>
+                <p>
+                  {selectedAsset.assetId} · {selectedAsset.service}
+                </p>
+              </div>
+              <span className="status-pill approved">{selectedAsset.criticality}</span>
             </div>
-          </div>
-          <div className="compact-list">
-            <div className="risk-detail-meta-grid">
-              <div>
-                <small>Asset &amp; OS</small>
-                <b>
-                  {selectedAsset.name} ({selectedAsset.osPlatform})
-                </b>
-              </div>
-              <div>
-                <small>Network zone &amp; IP</small>
-                <b className="tabular-nums">
-                  {selectedAsset.zone} · {selectedAsset.ip}
-                </b>
-              </div>
-              <div>
-                <small>Business owner</small>
-                <b>{selectedAsset.businessOwner}</b>
-              </div>
-              <div>
-                <small>Technical owner</small>
-                <b>{selectedAsset.technicalOwner}</b>
-              </div>
-              <div>
-                <small>Upstream callers</small>
-                <b>{selectedAsset.upstream.join(', ')}</b>
-              </div>
-              <div>
-                <small>Downstream dependencies</small>
-                <b>{selectedAsset.downstream.join(', ')}</b>
+            <div className="compact-list">
+              <div className="risk-detail-meta-grid">
+                <div>
+                  <small>Asset &amp; OS</small>
+                  <b>
+                    {selectedAsset.name} ({selectedAsset.osPlatform})
+                  </b>
+                </div>
+                <div>
+                  <small>Network zone &amp; IP</small>
+                  <b className="tabular-nums">
+                    {selectedAsset.zone} · {selectedAsset.ip}
+                  </b>
+                </div>
+                <div>
+                  <small>Business owner</small>
+                  <b>{selectedAsset.businessOwner}</b>
+                </div>
+                <div>
+                  <small>Technical owner</small>
+                  <b>{selectedAsset.technicalOwner}</b>
+                </div>
+                <div>
+                  <small>Patch &amp; vuln status</small>
+                  <b>
+                    {selectedAsset.patchStatus} · {selectedAsset.vulnStatus}
+                  </b>
+                </div>
+                <div>
+                  <small>Lifecycle / EOL</small>
+                  <b>{selectedAsset.eolStatus}</b>
+                </div>
+                <div>
+                  <small>Upstream callers</small>
+                  <b>{selectedAsset.upstream.join(', ')}</b>
+                </div>
+                <div>
+                  <small>Downstream dependencies</small>
+                  <b>{selectedAsset.downstream.join(', ')}</b>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h3>Security zone distribution</h3>
+                <p>Tier-0 and Tier-1 asset footprint across segmented banking zones</p>
+              </div>
+            </div>
+            <div className="chart-box" style={{ minHeight: 200 }}>
+              <ResponsiveContainer width="100%" height={190}>
+                <BarChart data={zoneData} margin={{ top: 8, right: 12, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
+                  <XAxis dataKey="zone" tick={{ fontSize: 10, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                  <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
+                  <Bar dataKey="tier0" name="Tier-0" stackId="z" fill="#2866d8" />
+                  <Bar dataKey="tier1" name="Tier-1" stackId="z" fill="#80a9e8" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );
@@ -846,8 +1284,191 @@ export function VulnerabilityView({
   busyId: string | null;
   onNavigate: (view: string) => void;
 }) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'ALL' | 'CRITICAL_HIGH' | 'EXPOSED' | 'OVERDUE'>('ALL');
+  const [selectedVulnId, setSelectedVulnId] = useState<string | null>(null);
+
+  const openFindings = useMemo(
+    () => data.vulnerabilities.filter((v) => v.status !== 'VERIFIED_CLOSED'),
+    [data.vulnerabilities]
+  );
+  const critHighCount = useMemo(
+    () =>
+      openFindings.filter((v) => ['CRITICAL', 'HIGH'].includes(v.severity.toUpperCase())).length,
+    [openFindings]
+  );
+  const exposedCount = useMemo(
+    () => openFindings.filter((v) => v.internetExposed).length,
+    [openFindings]
+  );
+  const overdueCount = useMemo(
+    () => openFindings.filter((v) => v.slaDaysRemaining < 0).length,
+    [openFindings]
+  );
+
+  const cvssChartData = useMemo(
+    () =>
+      data.vulnerabilities.map((v) => ({
+        cve: v.cve.replace('CVE-2026-', ''),
+        cvss: v.cvss,
+        asset: v.asset,
+      })),
+    [data.vulnerabilities]
+  );
+
+  const stageRows = useMemo(() => {
+    const groups = [
+      { label: 'Open / Triage', statuses: ['OPEN'], cls: 'bar-red' },
+      { label: 'Remediation in Progress', statuses: ['REMEDIATION_IN_PROGRESS'], cls: 'bar-amber' },
+      { label: 'Change Pending CAB', statuses: ['CHANGE_PENDING_CAB'], cls: 'bar-blue' },
+      { label: 'Retesting & Verified', statuses: ['RETESTING', 'VERIFIED_CLOSED'], cls: 'bar-green' },
+    ];
+    return groups.map((g) => {
+      const count = data.vulnerabilities.filter((v) => g.statuses.includes(v.status)).length;
+      const pct = data.vulnerabilities.length
+        ? Math.round((count / data.vulnerabilities.length) * 100)
+        : 0;
+      return { ...g, count, pct };
+    });
+  }, [data.vulnerabilities]);
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.vulnerabilities.filter((v) => {
+      if (filter === 'CRITICAL_HIGH' && !['CRITICAL', 'HIGH'].includes(v.severity)) return false;
+      if (filter === 'EXPOSED' && !v.internetExposed) return false;
+      if (filter === 'OVERDUE' && v.slaDaysRemaining >= 0) return false;
+      if (!q) return true;
+      return `${v.cve} ${v.title} ${v.asset} ${v.service} ${v.linkedTicket}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [data.vulnerabilities, filter, search]);
+
+  const selectedVuln = useMemo(
+    () => data.vulnerabilities.find((v) => v.id === selectedVulnId) ?? null,
+    [data.vulnerabilities, selectedVulnId]
+  );
+
   return (
     <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon red">
+            <Bug size={18} />
+          </div>
+          <div className="insight-label">Open CVE findings</div>
+          <div className="insight-value tabular-nums">{openFindings.length}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(openFindings.length, 7)}
+            higherIsBetter={false}
+            period="vs last scan"
+          />
+          <div className="insight-detail tabular-nums">
+            {data.vulnerabilities.length} total scanner findings
+          </div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon amber">
+            <ShieldAlert size={18} />
+          </div>
+          <div className="insight-label">Critical / high severity</div>
+          <div className="insight-value tabular-nums">{critHighCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(critHighCount, 6)}
+            higherIsBetter={false}
+            period="vs last scan"
+          />
+          <div className="insight-detail">CVSS &ge; 7.0 prioritized</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon purple">
+            <Activity size={18} />
+          </div>
+          <div className="insight-label">Internet-exposed CVEs</div>
+          <div className="insight-value tabular-nums">{exposedCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(exposedCount, 3)}
+            higherIsBetter={false}
+            period="vs last scan"
+          />
+          <div className="insight-detail">DMZ ingress &amp; partner perimeter</div>
+        </div>
+
+        <button className="insight-card" onClick={() => setFilter('OVERDUE')}>
+          <div className="insight-icon blue">
+            <AlertTriangle size={18} />
+          </div>
+          <div className="insight-label">Remediation SLA overdue</div>
+          <div className="insight-value tabular-nums">{overdueCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(overdueCount, 2)}
+            higherIsBetter={false}
+            period="vs last scan"
+          />
+          <div className="insight-detail">Click to isolate overdue items</div>
+          <ArrowUpRight className="insight-arrow" size={15} />
+        </button>
+      </div>
+
+      <div className="admin-grid">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <Bug size={16} /> CVSS severity profile across banking assets
+              </h3>
+              <p>Base CVSS v3.1 score comparison for active vulnerability findings</p>
+            </div>
+            <button className="text-btn" onClick={() => onNavigate('RISK_DASH')}>
+              Risk Heatmap <ArrowRight size={14} />
+            </button>
+          </div>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={235}>
+              <BarChart data={cvssChartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
+                <XAxis dataKey="cve" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                <YAxis domain={[0, 10]} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
+                <Bar dataKey="cvss" name="CVSS Score" fill="#df6269" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <ShieldCheck size={16} /> Remediation pipeline maturity
+              </h3>
+              <p>End-to-end linkage across Tickets, Patches, CAB Changes, and Risk Register</p>
+            </div>
+          </div>
+          <div className="framework-list">
+            {stageRows.map((st) => (
+              <div className="framework-row" key={st.label}>
+                <div className="framework-top">
+                  <div>
+                    <b>{st.label}</b>
+                    <span className="cat-meta-text tabular-nums">{st.count} findings</span>
+                  </div>
+                  <div className="framework-score tabular-nums">
+                    <strong>{st.pct}%</strong>
+                  </div>
+                </div>
+                <div className="progress-track">
+                  <span className={st.cls} style={{ width: `${Math.max(4, st.pct)}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
       <section className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -859,9 +1480,38 @@ export function VulnerabilityView({
               patches, and approved changes.
             </p>
           </div>
-          <button className="text-btn" onClick={() => onNavigate('RISK_DASH')}>
-            View Risk Heatmap <ArrowRight size={14} />
-          </button>
+          <div className="seg-filter" role="tablist" aria-label="Filter vulnerabilities">
+            {(
+              [
+                { id: 'ALL', label: `All (${data.vulnerabilities.length})` },
+                { id: 'CRITICAL_HIGH', label: 'Critical / High' },
+                { id: 'EXPOSED', label: 'Internet Exposed' },
+                { id: 'OVERDUE', label: `Overdue (${overdueCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={filter === tab.id ? 'active' : ''}
+                onClick={() => setFilter(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="table-toolbar">
+          <div className="search-box">
+            <Search size={16} />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search CVE ID, asset, service or linked ticket..."
+            />
+          </div>
+          <span className="cat-meta-text tabular-nums">
+            Showing {visible.length} of {data.vulnerabilities.length} findings
+          </span>
         </div>
         <div className="table-wrap">
           <table>
@@ -877,8 +1527,8 @@ export function VulnerabilityView({
               </tr>
             </thead>
             <tbody>
-              {data.vulnerabilities.map((v) => (
-                <tr key={v.id}>
+              {visible.map((v) => (
+                <tr key={v.id} onClick={() => setSelectedVulnId(v.id)}>
                   <td>
                     <b className="record-key tabular-nums">{v.cve}</b>
                     <small>{v.title}</small>
@@ -895,22 +1545,26 @@ export function VulnerabilityView({
                   </td>
                   <td className="tabular-nums">
                     <b>{v.internetExposed ? 'Internet exposed' : 'Internal core'}</b>
-                    <small>
+                    <small className={v.slaDaysRemaining < 0 ? 'red-text' : ''}>
                       {v.slaDaysRemaining < 0
                         ? `${Math.abs(v.slaDaysRemaining)}d overdue`
                         : `${v.slaDaysRemaining}d left`}
                     </small>
                   </td>
                   <td className="tabular-nums">
-                    <b>{v.linkedTicket} → {v.linkedChange}</b>
-                    <small>Patch {v.linkedPatch} · Risk {v.linkedRisk}</small>
+                    <b>
+                      {v.linkedTicket} → {v.linkedChange}
+                    </b>
+                    <small>
+                      Patch {v.linkedPatch} · Risk {v.linkedRisk}
+                    </small>
                   </td>
                   <td>
                     <span className={`status-pill ${v.status.toLowerCase()}`}>
                       {formatStatus(v.status)}
                     </span>
                   </td>
-                  <td>
+                  <td onClick={(e) => e.stopPropagation()}>
                     {v.status === 'VERIFIED_CLOSED' ? (
                       <span className="verified-text">Verified</span>
                     ) : (
@@ -933,6 +1587,80 @@ export function VulnerabilityView({
           </table>
         </div>
       </section>
+
+      {selectedVuln && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setSelectedVulnId(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <div className="risk-modal-kicker">
+                  <span className="record-key tabular-nums">{selectedVuln.cve}</span>
+                  <span className={`status-pill ${selectedVuln.status.toLowerCase()}`}>
+                    {formatStatus(selectedVuln.status)}
+                  </span>
+                </div>
+                <h2>{selectedVuln.title}</h2>
+                <p>
+                  {selectedVuln.asset} · {selectedVuln.service} · Exploitability: {selectedVuln.exploitability}
+                </p>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setSelectedVulnId(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="risk-detail-meta-grid">
+              <div>
+                <small>CVSS &amp; Exposure</small>
+                <b className="tabular-nums">
+                  {selectedVuln.cvss.toFixed(1)} ({selectedVuln.severity}) ·{' '}
+                  {selectedVuln.internetExposed ? 'Internet exposed' : 'Internal core'}
+                </b>
+              </div>
+              <div>
+                <small>SLA status</small>
+                <b className="tabular-nums">
+                  {selectedVuln.slaDaysRemaining < 0
+                    ? `${Math.abs(selectedVuln.slaDaysRemaining)} days overdue`
+                    : `${selectedVuln.slaDaysRemaining} days remaining`}
+                </b>
+              </div>
+              <div>
+                <small>Linked Ticket &amp; Patch</small>
+                <b className="tabular-nums">
+                  {selectedVuln.linkedTicket} · {selectedVuln.linkedPatch}
+                </b>
+              </div>
+              <div>
+                <small>Linked RFC &amp; Risk</small>
+                <b className="tabular-nums">
+                  {selectedVuln.linkedChange} · {selectedVuln.linkedRisk}
+                </b>
+              </div>
+            </div>
+            <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <div className="row-actions">
+                {selectedVuln.status !== 'VERIFIED_CLOSED' && (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={busyId === selectedVuln.id}
+                    onClick={() => onRemediate(selectedVuln.id)}
+                  >
+                    {selectedVuln.status === 'OPEN'
+                      ? 'Assign remediation ticket'
+                      : selectedVuln.status === 'RETESTING'
+                      ? 'Verify closed'
+                      : 'Advance to retesting'}
+                  </button>
+                )}
+              </div>
+              <button type="button" className="btn-secondary" onClick={() => setSelectedVulnId(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -946,8 +1674,174 @@ export function ProblemRcaView({
   onAdvance: (id: string) => void;
   busyId: string | null;
 }) {
+  const [search, setSearch] = useState('');
+  const [stageFilter, setStageFilter] = useState<'ALL' | 'RCA_IN_PROGRESS' | 'KNOWN_ERROR' | 'PERMANENT_FIX_SCHEDULED' | 'CLOSED'>('ALL');
+
+  const activeProblems = useMemo(
+    () => data.problems.filter((p) => p.status !== 'CLOSED'),
+    [data.problems]
+  );
+  const kedbCount = useMemo(
+    () => data.problems.filter((p) => p.status === 'KNOWN_ERROR' || p.workaround).length,
+    [data.problems]
+  );
+  const linkedIncidentsCount = useMemo(
+    () => data.problems.reduce((sum, p) => sum + p.relatedIncidents.length, 0),
+    [data.problems]
+  );
+  const fixScheduledCount = useMemo(
+    () => data.problems.filter((p) => ['PERMANENT_FIX_SCHEDULED', 'CLOSED'].includes(p.status)).length,
+    [data.problems]
+  );
+
+  const incidentImpactData = useMemo(
+    () =>
+      data.problems.map((p) => ({
+        id: p.id.replace('PRB-2026-', 'PRB-'),
+        incidents: p.relatedIncidents.length,
+        service: p.service,
+      })),
+    [data.problems]
+  );
+
+  const stageRows = useMemo(() => {
+    const stages = [
+      { key: 'RCA_IN_PROGRESS', label: 'RCA in progress', cls: 'bar-amber' },
+      { key: 'KNOWN_ERROR', label: 'Known error documented (KEDB)', cls: 'bar-blue' },
+      { key: 'PERMANENT_FIX_SCHEDULED', label: 'Permanent fix scheduled', cls: 'bar-blue' },
+      { key: 'CLOSED', label: 'Closed & verified', cls: 'bar-green' },
+    ];
+    return stages.map((s) => {
+      const count = data.problems.filter((p) => p.status === s.key).length;
+      const pct = data.problems.length ? Math.round((count / data.problems.length) * 100) : 0;
+      return { ...s, count, pct };
+    });
+  }, [data.problems]);
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.problems.filter((p) => {
+      if (stageFilter !== 'ALL' && p.status !== stageFilter) return false;
+      if (!q) return true;
+      return `${p.id} ${p.title} ${p.service} ${p.rootCauseSummary} ${p.linkedChange}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [data.problems, stageFilter, search]);
+
   return (
     <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon amber">
+            <FileWarning size={18} />
+          </div>
+          <div className="insight-label">Active problems</div>
+          <div className="insight-value tabular-nums">{activeProblems.length}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(activeProblems.length, 5)}
+            higherIsBetter={false}
+            period="vs last month"
+          />
+          <div className="insight-detail tabular-nums">{data.problems.length} total RCA records</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon blue">
+            <ShieldCheck size={18} />
+          </div>
+          <div className="insight-label">Known errors (KEDB)</div>
+          <div className="insight-value tabular-nums">{kedbCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(kedbCount, 1)}
+            higherIsBetter={true}
+            period="vs last month"
+          />
+          <div className="insight-detail">Documented workarounds active</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon red">
+            <AlertOctagon size={18} />
+          </div>
+          <div className="insight-label">Recurring incidents linked</div>
+          <div className="insight-value tabular-nums">{linkedIncidentsCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(linkedIncidentsCount, 12)}
+            higherIsBetter={false}
+            period="vs last month"
+          />
+          <div className="insight-detail">Correlated under root-cause review</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon green">
+            <CheckCircle2 size={18} />
+          </div>
+          <div className="insight-label">Permanent fixes tracked</div>
+          <div className="insight-value tabular-nums">{fixScheduledCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(fixScheduledCount, 1)}
+            higherIsBetter={true}
+            period="vs last month"
+          />
+          <div className="insight-detail">Linked to controlled RFCs</div>
+        </div>
+      </div>
+
+      <div className="admin-grid">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <GitBranch size={16} /> Recurring incidents eliminated per problem
+              </h3>
+              <p>Number of correlated production incidents consolidated into each RCA</p>
+            </div>
+          </div>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={225}>
+              <BarChart data={incidentImpactData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
+                <XAxis dataKey="id" tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
+                <Bar dataKey="incidents" name="Linked Incidents" fill="#5282ca" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h3>
+                <Workflow size={16} /> Root cause analysis maturity
+              </h3>
+              <p>Progression from Five Whys investigation to Known Error &amp; permanent fix</p>
+            </div>
+          </div>
+          <div className="framework-list">
+            {stageRows.map((st) => (
+              <div className="framework-row" key={st.key}>
+                <div className="framework-top">
+                  <div>
+                    <b>{st.label}</b>
+                    <span className="cat-meta-text tabular-nums">{st.count} problems</span>
+                  </div>
+                  <div className="framework-score tabular-nums">
+                    <strong>{st.pct}%</strong>
+                  </div>
+                </div>
+                <div className="progress-track">
+                  <span className={st.cls} style={{ width: `${Math.max(4, st.pct)}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
       <section className="panel">
         <div className="panel-head">
           <div>
@@ -958,10 +1852,42 @@ export function ProblemRcaView({
               Five Whys analysis, Known Error Database workarounds, and permanent corrective changes.
             </p>
           </div>
-          <span className="data-tag tabular-nums">{data.problems.length} PROBLEMS</span>
+          <div className="seg-filter" role="tablist" aria-label="Filter problems">
+            {(
+              [
+                { id: 'ALL', label: `All (${data.problems.length})` },
+                { id: 'RCA_IN_PROGRESS', label: 'RCA' },
+                { id: 'KNOWN_ERROR', label: 'Known Error' },
+                { id: 'PERMANENT_FIX_SCHEDULED', label: 'Fix Scheduled' },
+                { id: 'CLOSED', label: 'Closed' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={stageFilter === tab.id ? 'active' : ''}
+                onClick={() => setStageFilter(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="table-toolbar">
+          <div className="search-box">
+            <Search size={16} />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search problem ID, root cause, service or linked RFC..."
+            />
+          </div>
+          <span className="cat-meta-text tabular-nums">
+            Showing {visible.length} of {data.problems.length} problems
+          </span>
         </div>
         <div className="compact-list">
-          {data.problems.map((p) => (
+          {visible.map((p) => (
             <div className="failed-item" key={p.id}>
               <div className="failed-top">
                 <div>
@@ -976,7 +1902,7 @@ export function ProblemRcaView({
                   </span>
                   {p.status !== 'CLOSED' && (
                     <button
-                      className="btn-inline"
+                      className="btn-inline primary"
                       disabled={busyId === p.id}
                       onClick={() => onAdvance(p.id)}
                     >
@@ -1011,8 +1937,141 @@ export function ComplianceAuditView({
   onUpdateFinding: (id: string) => void;
   busyId: string | null;
 }) {
+  const [findingFilter, setFindingFilter] = useState<'ALL' | 'OPEN' | 'IN_PROGRESS' | 'VERIFIED'>('ALL');
+  const [findingSearch, setFindingSearch] = useState('');
+
+  const totalControls = useMemo(
+    () => data.frameworks.reduce((sum, f) => sum + f.totalControls, 0),
+    [data.frameworks]
+  );
+  const passedControls = useMemo(
+    () => data.frameworks.reduce((sum, f) => sum + f.passedControls, 0),
+    [data.frameworks]
+  );
+  const overallPct = totalControls ? Math.round((passedControls / totalControls) * 100) : 0;
+  const openFindings = useMemo(
+    () => data.auditFindings.filter((f) => f.status !== 'VERIFIED').length,
+    [data.auditFindings]
+  );
+  const verifiedFindings = useMemo(
+    () => data.auditFindings.filter((f) => f.status === 'VERIFIED').length,
+    [data.auditFindings]
+  );
+
+  const frameworkChartData = useMemo(
+    () =>
+      data.frameworks.map((f) => ({
+        name: f.name.replace(' Cybersecurity Directives', '').replace(' Standards', '').replace(' Service Governance', ''),
+        readiness: f.readinessPct,
+      })),
+    [data.frameworks]
+  );
+
+  const visibleFindings = useMemo(() => {
+    const q = findingSearch.trim().toLowerCase();
+    return data.auditFindings.filter((f) => {
+      if (findingFilter !== 'ALL' && f.status !== findingFilter) return false;
+      if (!q) return true;
+      return `${f.id} ${f.title} ${f.framework} ${f.owner} ${f.evidenceRef}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [data.auditFindings, findingFilter, findingSearch]);
+
   return (
     <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon green">
+            <ShieldCheck size={18} />
+          </div>
+          <div className="insight-label">Overall control readiness</div>
+          <div className="insight-value tabular-nums">{overallPct}%</div>
+          <TrendIndicator
+            changePct={calcPctDelta(overallPct, 85)}
+            higherIsBetter={true}
+            period="vs last quarter"
+          />
+          <div className="insight-detail tabular-nums">
+            Across {data.frameworks.length} banking frameworks
+          </div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon blue">
+            <ClipboardCheck size={18} />
+          </div>
+          <div className="insight-label">Controls passing</div>
+          <div className="insight-value tabular-nums">
+            {passedControls}/{totalControls}
+          </div>
+          <TrendIndicator
+            changePct={calcPctDelta(passedControls, 242)}
+            higherIsBetter={true}
+            period="vs last quarter"
+          />
+          <div className="insight-detail">Continuous governance evidence</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon amber">
+            <AlertTriangle size={18} />
+          </div>
+          <div className="insight-label">Open audit findings</div>
+          <div className="insight-value tabular-nums">{openFindings}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(openFindings, 5)}
+            higherIsBetter={false}
+            period="vs last quarter"
+          />
+          <div className="insight-detail">Corrective action plans active</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon purple">
+            <CheckCircle2 size={18} />
+          </div>
+          <div className="insight-label">Evidence verified</div>
+          <div className="insight-value tabular-nums">
+            {verifiedFindings}/{data.auditFindings.length}
+          </div>
+          <TrendIndicator
+            changePct={calcPctDelta(
+              data.auditFindings.length
+                ? Math.round((verifiedFindings / data.auditFindings.length) * 100)
+                : 100,
+              20
+            )}
+            higherIsBetter={true}
+            period="vs last quarter"
+          />
+          <div className="insight-detail">Read-only Internal Auditor sign-off</div>
+        </div>
+      </div>
+
+      <section className="panel" style={{ marginBottom: 18 }}>
+        <div className="panel-head">
+          <div>
+            <h3>
+              <TrendingUp size={16} /> Regulatory &amp; governance readiness benchmark
+            </h3>
+            <p>Control pass percentage across ISO 27001, NIST CSF, PCI-DSS, SWIFT CSP, NBE &amp; INSA</p>
+          </div>
+          <span className="data-tag tabular-nums">{overallPct}% AGGREGATE</span>
+        </div>
+        <div className="chart-box">
+          <ResponsiveContainer width="100%" height={235}>
+            <BarChart data={frameworkChartData} margin={{ top: 10, right: 16, left: -16, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
+              <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+              <YAxis domain={[50, 100]} tick={{ fontSize: 11, fill: '#7f8ca1' }} axisLine={false} tickLine={false} />
+              <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #dfe6ef', fontSize: 11 }} />
+              <Bar dataKey="readiness" name="Readiness %" fill="#2866d8" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+
       <div className="admin-grid second-row">
         <section className="panel">
           <div className="panel-head">
@@ -1065,9 +2124,38 @@ export function ComplianceAuditView({
               </h3>
               <p>Evidence-backed remediation tracking with read-only Internal Auditor visibility</p>
             </div>
+            <div className="seg-filter" role="tablist" aria-label="Filter audit findings">
+              {(
+                [
+                  { id: 'ALL', label: 'All' },
+                  { id: 'OPEN', label: 'Open' },
+                  { id: 'IN_PROGRESS', label: 'In Progress' },
+                  { id: 'VERIFIED', label: 'Verified' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={findingFilter === tab.id ? 'active' : ''}
+                  onClick={() => setFindingFilter(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="table-toolbar">
+            <div className="search-box">
+              <Search size={16} />
+              <input
+                value={findingSearch}
+                onChange={(e) => setFindingSearch(e.target.value)}
+                placeholder="Search finding ID, framework, evidence ref or owner..."
+              />
+            </div>
           </div>
           <div className="compact-list">
-            {data.auditFindings.map((f) => (
+            {visibleFindings.map((f) => (
               <div className="failed-item" key={f.id}>
                 <div className="failed-top">
                   <div>
@@ -1115,8 +2203,87 @@ export function IntegrationsAutomationView({
   onRunAutomation: (id: string) => void;
   busyId: string | null;
 }) {
+  const connectedCount = useMemo(
+    () => data.integrations.filter((i) => i.status === 'CONNECTED').length,
+    [data.integrations]
+  );
+  const warningCount = useMemo(
+    () => data.integrations.filter((i) => i.status !== 'CONNECTED').length,
+    [data.integrations]
+  );
+  const activeRules = useMemo(
+    () => data.automationRules.filter((r) => r.enabled).length,
+    [data.automationRules]
+  );
+  const totalRuns = useMemo(
+    () => data.automationRules.reduce((sum, r) => sum + r.executionsCount, 0),
+    [data.automationRules]
+  );
+
   return (
     <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon green">
+            <CloudCog size={18} />
+          </div>
+          <div className="insight-label">Connected feeds</div>
+          <div className="insight-value tabular-nums">
+            {connectedCount}/{data.integrations.length}
+          </div>
+          <TrendIndicator
+            changePct={calcPctDelta(connectedCount, 10)}
+            higherIsBetter={true}
+            period="vs last week"
+          />
+          <div className="insight-detail">SIEM, SOAR, IAM, CMDB &amp; PKI</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon amber">
+            <AlertTriangle size={18} />
+          </div>
+          <div className="insight-label">Connectors with warnings</div>
+          <div className="insight-value tabular-nums">{warningCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(warningCount, 3)}
+            higherIsBetter={false}
+            period="vs last week"
+          />
+          <div className="insight-detail">Certificate or webhook attention</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon blue">
+            <Workflow size={18} />
+          </div>
+          <div className="insight-label">Active SOAR rules</div>
+          <div className="insight-value tabular-nums">
+            {activeRules}/{data.automationRules.length}
+          </div>
+          <TrendIndicator
+            changePct={calcPctDelta(activeRules, 6)}
+            higherIsBetter={true}
+            period="vs last week"
+          />
+          <div className="insight-detail">Event-driven playbooks armed</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon purple">
+            <Play size={18} />
+          </div>
+          <div className="insight-label">Automated executions</div>
+          <div className="insight-value tabular-nums">{totalRuns}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(totalRuns, 360)}
+            higherIsBetter={true}
+            period="vs last week"
+          />
+          <div className="insight-detail">Cross-module actions triggered</div>
+        </div>
+      </div>
+
       <div className="admin-grid second-row">
         <section className="panel">
           <div className="panel-head">

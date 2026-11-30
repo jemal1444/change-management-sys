@@ -7,14 +7,19 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock3,
+  CloudCog,
   Flame,
   GitPullRequest,
   LockKeyhole,
+  Play,
+  Plus,
+  Search,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Timer,
   TrendingUp,
+  Workflow,
   X,
   XCircle,
 } from 'lucide-react';
@@ -35,6 +40,7 @@ import {
   SocAlert,
   WorkRecord,
 } from './api';
+import { AutomationRule, BankIntegration } from './enterpriseApi';
 import {
   ExposureMode,
   getRiskCoordinates,
@@ -42,6 +48,16 @@ import {
   HeatmapSelection,
   RiskImpactHeatmap,
 } from './RiskImpactHeatmap';
+import {
+  getIncidentBucketKey,
+  IncidentScope,
+  resolveIncidentSeverity,
+  SocHeatmapCellContext,
+  SocHeatmapSelection,
+  SocIncidentHeatmap,
+  TimeGranularity,
+} from './SocIncidentHeatmap';
+import { calcPctDelta, TrendIndicator } from './TrendIndicator';
 
 export type DashboardCategory = 'EXECUTIVE' | 'SOC' | 'CHANGE_DASH' | 'RISK_DASH';
 
@@ -75,6 +91,12 @@ export function ExecutiveDashboard({
   data: DashboardCategoriesData['executive'];
   onNavigate: (target: string) => void;
 }) {
+  const prevMonth =
+    data.postureTrend.length >= 2
+      ? data.postureTrend[data.postureTrend.length - 2]
+      : { month: 'Oct', posture: 83, compliance: 90, openRisks: 7 };
+  const prevPeriodLabel = `vs ${prevMonth.month}`;
+
   return (
     <div className="cat-stack">
       <div className="insight-grid">
@@ -84,6 +106,11 @@ export function ExecutiveDashboard({
           </div>
           <div className="insight-label">Security posture</div>
           <div className="insight-value tabular-nums">{data.postureScore}%</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.postureScore, prevMonth.posture)}
+            higherIsBetter={true}
+            period={prevPeriodLabel}
+          />
           <div className="insight-detail">Weighted control &amp; risk index</div>
           <ArrowUpRight className="insight-arrow" size={15} />
         </button>
@@ -94,6 +121,11 @@ export function ExecutiveDashboard({
           </div>
           <div className="insight-label">Major open risks</div>
           <div className="insight-value tabular-nums">{data.majorRisksCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.majorRisksCount, prevMonth.openRisks)}
+            higherIsBetter={false}
+            period={prevPeriodLabel}
+          />
           <div className="insight-detail">Critical &amp; high residual exposure</div>
           <ArrowUpRight className="insight-arrow" size={15} />
         </button>
@@ -104,6 +136,11 @@ export function ExecutiveDashboard({
           </div>
           <div className="insight-label">Active incidents</div>
           <div className="insight-value tabular-nums">{data.activeIncidentsCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.activeIncidentsCount, 9)}
+            higherIsBetter={false}
+            period="vs prev 7d"
+          />
           <div className="insight-detail tabular-nums">
             {data.criticalIncidentsCount} critical / high priority
           </div>
@@ -116,6 +153,11 @@ export function ExecutiveDashboard({
           </div>
           <div className="insight-label">Compliance readiness</div>
           <div className="insight-value tabular-nums">{data.compliancePct}%</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.compliancePct, prevMonth.compliance)}
+            higherIsBetter={true}
+            period={prevPeriodLabel}
+          />
           <div className="insight-detail tabular-nums">
             {data.passedControls} of {data.totalControls} controls passing
           </div>
@@ -310,20 +352,76 @@ export function ExecutiveDashboard({
 export function SocDashboard({
   data,
   onAlertAction,
+  onUpdateIncidentStatus,
+  securityOps,
+  onRunAutomation,
   busyId,
   onNavigate,
 }: {
   data: DashboardCategoriesData['soc'];
   onAlertAction: (id: string, action: 'ACKNOWLEDGE' | 'CONTAIN' | 'ESCALATE') => void;
+  onUpdateIncidentStatus?: (incident: WorkRecord, nextStatus: string) => void;
+  securityOps?: {
+    integrations: BankIntegration[];
+    automationRules: AutomationRule[];
+  };
+  onRunAutomation?: (id: string) => void;
   busyId: string | null;
   onNavigate: (target: string) => void;
 }) {
   const [alertFilter, setAlertFilter] = useState<'ALL' | 'UNACKNOWLEDGED' | 'INVESTIGATING' | 'CONTAINED'>('ALL');
+  const [granularity, setGranularity] = useState<TimeGranularity>('SHIFT_4H');
+  const [incidentScope, setIncidentScope] = useState<IncidentScope>('ALL');
+  const [heatmapSelection, setHeatmapSelection] = useState<SocHeatmapSelection>(null);
+  const [incidentFilter, setIncidentFilter] = useState<'ALL' | 'ACTIVE' | 'RESOLVED'>('ALL');
+  const [incidentModal, setIncidentModal] = useState<{
+    context: SocHeatmapCellContext;
+    selectedIncidentId: number;
+  } | null>(null);
 
   const filteredAlerts = useMemo(() => {
     if (alertFilter === 'ALL') return data.alerts;
     return data.alerts.filter((a) => a.status === alertFilter);
   }, [data.alerts, alertFilter]);
+
+  const visibleIncidents = useMemo(() => {
+    const base =
+      incidentScope === 'ACTIVE'
+        ? data.incidents.filter((i) => !['CLOSED', 'RESOLVED', 'REJECTED'].includes(i.status))
+        : data.incidents;
+
+    return base.filter((inc) => {
+      if (heatmapSelection) {
+        const sev = resolveIncidentSeverity(inc);
+        const bucketKey = getIncidentBucketKey(inc, heatmapSelection.granularity);
+        if (heatmapSelection.kind === 'CELL') {
+          return sev === heatmapSelection.severity && bucketKey === heatmapSelection.bucketKey;
+        }
+        if (heatmapSelection.kind === 'BUCKET') {
+          return bucketKey === heatmapSelection.bucketKey;
+        }
+        return sev === heatmapSelection.severity;
+      }
+      if (incidentFilter === 'ACTIVE') {
+        return !['CLOSED', 'RESOLVED', 'REJECTED'].includes(inc.status);
+      }
+      if (incidentFilter === 'RESOLVED') {
+        return ['CLOSED', 'RESOLVED'].includes(inc.status);
+      }
+      return true;
+    });
+  }, [data.incidents, incidentScope, heatmapSelection, incidentFilter]);
+
+  const modalIncidents = useMemo(() => {
+    if (!incidentModal) return [];
+    const byId = new Map(data.incidents.map((inc) => [inc.id, inc]));
+    return incidentModal.context.incidents.map((orig) => byId.get(orig.id) ?? orig);
+  }, [incidentModal, data.incidents]);
+
+  const activeModalIncident = useMemo(() => {
+    if (!incidentModal || !modalIncidents.length) return null;
+    return modalIncidents.find((i) => i.id === incidentModal.selectedIncidentId) ?? modalIncidents[0];
+  }, [incidentModal, modalIncidents]);
 
   return (
     <div className="cat-stack">
@@ -334,6 +432,11 @@ export function SocDashboard({
           </div>
           <div className="insight-label">Open security alerts</div>
           <div className="insight-value tabular-nums">{data.openAlertsCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.openAlertsCount, 6)}
+            higherIsBetter={false}
+            period="vs prev 7d"
+          />
           <div className="insight-detail tabular-nums">
             {data.totalAlertsCount} total detections in queue
           </div>
@@ -345,6 +448,11 @@ export function SocDashboard({
           </div>
           <div className="insight-label">Critical / high incidents</div>
           <div className="insight-value tabular-nums">{data.criticalHighIncidentsCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.criticalHighIncidentsCount, 6)}
+            higherIsBetter={false}
+            period="vs prev 7d"
+          />
           <div className="insight-detail tabular-nums">
             {data.activeIncidentsCount} total active incidents
           </div>
@@ -357,6 +465,11 @@ export function SocDashboard({
           </div>
           <div className="insight-label">Mean time to detect</div>
           <div className="insight-value tabular-nums">{data.mttdMinutes}m</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.mttdMinutes, 9)}
+            higherIsBetter={false}
+            period="vs prev 7d"
+          />
           <div className="insight-detail">Target &le; 15m across SIEM/EDR</div>
         </div>
 
@@ -366,11 +479,34 @@ export function SocDashboard({
           </div>
           <div className="insight-label">Mean time to respond</div>
           <div className="insight-value tabular-nums">{data.mttrMinutes}m</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.mttrMinutes, 42)}
+            higherIsBetter={false}
+            period="vs prev 7d"
+          />
           <div className="insight-detail tabular-nums">
             {data.slaCompliancePct}% within SLA target
           </div>
         </div>
       </div>
+
+      <SocIncidentHeatmap
+        incidents={data.incidents}
+        shiftWindows={data.shiftWindows}
+        timeBuckets7d={data.timeBuckets7d}
+        selection={heatmapSelection}
+        onSelect={setHeatmapSelection}
+        granularity={granularity}
+        onGranularityChange={setGranularity}
+        scope={incidentScope}
+        onScopeChange={setIncidentScope}
+        onOpenIncidentModal={(ctx, focused) =>
+          setIncidentModal({
+            context: ctx,
+            selectedIncidentId: focused?.id ?? ctx.incidents[0]?.id,
+          })
+        }
+      />
 
       <div className="admin-grid">
         <section className="panel">
@@ -458,6 +594,141 @@ export function SocDashboard({
           </div>
         </section>
       </div>
+
+      <section className="panel table-panel">
+        <div className="panel-head">
+          <div>
+            <h3>
+              <AlertOctagon size={16} /> Incident timeline &amp; peak period explorer
+            </h3>
+            <p>
+              {heatmapSelection?.kind === 'CELL'
+                ? `Filtered to ${heatmapSelection.severity.toLowerCase()} incidents in ${heatmapSelection.bucketKey} · Click any row to inspect`
+                : heatmapSelection?.kind === 'BUCKET'
+                ? `Filtered to time window ${heatmapSelection.bucketKey} · ${visibleIncidents.length} matching incidents`
+                : heatmapSelection?.kind === 'SEVERITY'
+                ? `Filtered to ${heatmapSelection.severity.toLowerCase()} severity tier · ${visibleIncidents.length} incidents`
+                : 'Security incidents plotted on the severity-time heatmap above · Click any row to inspect'}
+            </p>
+          </div>
+          <div className="heatmap-head-controls">
+            <div className="seg-filter" role="tablist" aria-label="Filter incidents">
+              {(['ALL', 'ACTIVE', 'RESOLVED'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={!heatmapSelection && incidentFilter === mode ? 'active' : ''}
+                  onClick={() => {
+                    setHeatmapSelection(null);
+                    setIncidentFilter(mode);
+                  }}
+                >
+                  {mode === 'ALL'
+                    ? `All (${data.incidents.length})`
+                    : mode === 'ACTIVE'
+                    ? `Active (${data.activeIncidentsCount})`
+                    : 'Resolved'}
+                </button>
+              ))}
+            </div>
+            {heatmapSelection && (
+              <button
+                type="button"
+                className="btn-inline"
+                onClick={() => setHeatmapSelection(null)}
+              >
+                <X size={12} /> Clear filter
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>INCIDENT</th>
+                <th>TITLE &amp; ASSET</th>
+                <th>SEVERITY</th>
+                <th>TIME WINDOW</th>
+                <th>MTTR / SLA</th>
+                <th>STATUS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleIncidents.length ? (
+                visibleIncidents.map((inc) => {
+                  const slaTarget = inc.slaTargetMinutes ?? 120;
+                  const mttr = inc.mttrMinutes ?? 30;
+                  const withinSla = mttr <= slaTarget;
+                  return (
+                    <tr
+                      key={inc.id}
+                      onClick={() =>
+                        setIncidentModal({
+                          context: {
+                            title: `${resolveIncidentSeverity(inc)} · ${
+                              inc.shiftWindow || getIncidentBucketKey(inc, granularity)
+                            } UTC`,
+                            subtitle: `${inc.service || 'Security'} · ${
+                              visibleIncidents.length
+                            } matching incident${visibleIncidents.length === 1 ? '' : 's'}`,
+                            severity: resolveIncidentSeverity(inc),
+                            weightedScore: 0,
+                            incidents: visibleIncidents,
+                          },
+                          selectedIncidentId: inc.id,
+                        })
+                      }
+                    >
+                      <td>
+                        <b className="record-key tabular-nums">{inc.recordKey}</b>
+                        <small>{inc.owner || 'SOC Tier 2'}</small>
+                      </td>
+                      <td>
+                        <b className="record-title">{inc.title}</b>
+                        <small>
+                          {inc.affectedAsset || 'Core Infra'} · {inc.service || 'Security'}
+                        </small>
+                      </td>
+                      <td>
+                        <span className={`priority ${inc.priority.toLowerCase()}`}>
+                          <i />
+                          {inc.priority}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="tabular-nums">
+                          {inc.shiftWindow || getIncidentBucketKey(inc, 'SHIFT_4H')} UTC
+                        </span>
+                        <small className="tabular-nums">
+                          {inc.dayKey || inc.createdAt.slice(0, 10)} · {formatAge(inc.createdAt)}
+                        </small>
+                      </td>
+                      <td>
+                        <b className={`tabular-nums ${withinSla ? 'green-text' : 'red-text'}`}>
+                          {mttr}m / {slaTarget}m SLA
+                        </b>
+                        <small className="tabular-nums">MTTD {inc.mttdMinutes ?? 5}m</small>
+                      </td>
+                      <td>
+                        <span className={`status-pill ${inc.status.toLowerCase()}`}>
+                          {formatLabel(inc.status)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    No incidents match the selected severity and time filter.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section className="panel table-panel">
         <div className="panel-head">
@@ -567,6 +838,247 @@ export function SocDashboard({
           </table>
         </div>
       </section>
+
+      {securityOps && (
+        <div className="admin-grid">
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h3>
+                  <Workflow size={16} /> Active SOAR playbooks
+                </h3>
+                <p>Automated SIEM/EDR containment and ticketing orchestrations</p>
+              </div>
+              <button type="button" className="text-btn" onClick={() => onNavigate('INTEGRATIONS')}>
+                Manage playbooks <ArrowUpRight size={14} />
+              </button>
+            </div>
+            <div className="compact-list">
+              {securityOps.automationRules.slice(0, 4).map((rule) => (
+                <div className="compact-row static" key={rule.id}>
+                  <div className="compact-main">
+                    <div className="compact-title-line">
+                      <span className="record-key tabular-nums">{rule.id}</span>
+                      <b>{rule.trigger}</b>
+                    </div>
+                    <span className="cat-meta-text tabular-nums">
+                      {rule.action} · {rule.executionsCount} runs · Last {rule.lastTriggered}
+                    </span>
+                  </div>
+                  {onRunAutomation && (
+                    <button
+                      type="button"
+                      className="btn-inline"
+                      disabled={!rule.enabled || busyId === rule.id}
+                      onClick={() => onRunAutomation(rule.id)}
+                    >
+                      <Play size={12} /> Run
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h3>
+                  <CloudCog size={16} /> SIEM, EDR &amp; banking telemetry feeds
+                </h3>
+                <p>Real-time ingestion health across Core Banking security sensors</p>
+              </div>
+              <button type="button" className="text-btn" onClick={() => onNavigate('INTEGRATIONS')}>
+                All connectors <ArrowUpRight size={14} />
+              </button>
+            </div>
+            <div className="compact-list">
+              {securityOps.integrations
+                .filter((i) =>
+                  ['SIEM', 'Security', 'PAM', 'VULN', 'ITSM', 'Identity'].includes(i.category)
+                )
+                .slice(0, 4)
+                .map((conn) => (
+                  <div className="compact-row static" key={conn.id}>
+                    <div className="compact-main">
+                      <div className="compact-title-line">
+                        <span className="record-key tabular-nums">{conn.category}</span>
+                        <b>{conn.name}</b>
+                      </div>
+                      <span className="cat-meta-text">
+                        {conn.purpose} · {conn.protocol} · Sync {conn.lastSync}
+                      </span>
+                    </div>
+                    <span
+                      className={`status-pill ${
+                        conn.status === 'CONNECTED' ? 'completed' : 'pending_approval'
+                      }`}
+                    >
+                      {formatLabel(conn.status)}
+                    </span>
+                  </div>
+                ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {incidentModal && activeModalIncident && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="soc-incident-modal-title"
+          onClick={() => setIncidentModal(null)}
+        >
+          <div className="modal risk-band-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <div className="risk-modal-kicker">
+                  {incidentModal.context.severity && (
+                    <span
+                      className={`inspector-band sev-badge-${incidentModal.context.severity.toLowerCase()}`}
+                    >
+                      {incidentModal.context.severity}
+                    </span>
+                  )}
+                  <span className="cat-meta-text tabular-nums">
+                    {incidentModal.context.subtitle}
+                  </span>
+                </div>
+                <h2 id="soc-incident-modal-title">
+                  {incidentModal.context.title} ({modalIncidents.length}{' '}
+                  {modalIncidents.length === 1 ? 'incident' : 'incidents'})
+                </h2>
+                <p>
+                  Inspect incident timeline telemetry, affected banking assets, and containment SLA status.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close incident detail modal"
+                onClick={() => setIncidentModal(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="risk-modal-grid">
+              <div className="risk-band-list" role="listbox" aria-label="Incidents in selected slot">
+                <div className="risk-band-list-head">
+                  Matching incidents ({modalIncidents.length})
+                </div>
+                {modalIncidents.map((inc) => {
+                  const selected = inc.id === activeModalIncident.id;
+                  return (
+                    <button
+                      key={inc.id}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      className={`risk-band-option ${selected ? 'selected' : ''}`}
+                      onClick={() =>
+                        setIncidentModal((prev) =>
+                          prev ? { ...prev, selectedIncidentId: inc.id } : null
+                        )
+                      }
+                    >
+                      <div className="risk-band-option-top">
+                        <span className="record-key tabular-nums">{inc.recordKey}</span>
+                        <span className={`priority ${inc.priority.toLowerCase()}`}>
+                          <i />
+                          {inc.priority}
+                        </span>
+                      </div>
+                      <b>{inc.title}</b>
+                      <div className="risk-band-option-meta tabular-nums">
+                        <span>{inc.service || 'Security'}</span>
+                        <span>{inc.mttrMinutes ? `${inc.mttrMinutes}m MTTR` : formatAge(inc.createdAt)}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="risk-detail-pane">
+                <div className="risk-detail-top">
+                  <div>
+                    <span className="record-key tabular-nums">{activeModalIncident.recordKey}</span>
+                    <h3>{activeModalIncident.title}</h3>
+                  </div>
+                  <span className={`status-pill ${activeModalIncident.status.toLowerCase()}`}>
+                    {formatLabel(activeModalIncident.status)}
+                  </span>
+                </div>
+
+                <p className="risk-detail-desc">
+                  {activeModalIncident.description || 'No incident description recorded.'}
+                </p>
+
+                <div className="risk-detail-meta-grid">
+                  <div>
+                    <small>Business service</small>
+                    <b>{activeModalIncident.service || 'Security'}</b>
+                  </div>
+                  <div>
+                    <small>Affected asset</small>
+                    <b>{activeModalIncident.affectedAsset || '—'}</b>
+                  </div>
+                  <div>
+                    <small>Assigned responder</small>
+                    <b>{activeModalIncident.owner || 'SOC Tier 2'}</b>
+                  </div>
+                  <div>
+                    <small>Shift window</small>
+                    <b className="tabular-nums">
+                      {activeModalIncident.shiftWindow || getIncidentBucketKey(activeModalIncident, 'SHIFT_4H')} UTC ·{' '}
+                      {activeModalIncident.dayKey || activeModalIncident.createdAt.slice(0, 10)}
+                    </b>
+                  </div>
+                  <div>
+                    <small>MTTD / MTTR</small>
+                    <b className="tabular-nums">
+                      {activeModalIncident.mttdMinutes ?? 5}m detect ·{' '}
+                      {activeModalIncident.mttrMinutes ?? 30}m contain
+                    </b>
+                  </div>
+                  <div>
+                    <small>SLA target</small>
+                    <b className="tabular-nums">
+                      {activeModalIncident.slaTargetMinutes ?? 120}m target
+                    </b>
+                  </div>
+                </div>
+
+                <div className="modal-actions risk-modal-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setIncidentModal(null);
+                      onNavigate('INCIDENT');
+                    }}
+                  >
+                    Open Incidents ledger
+                  </button>
+                  {onUpdateIncidentStatus &&
+                    !['RESOLVED', 'CLOSED'].includes(activeModalIncident.status) && (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={busyId === String(activeModalIncident.id)}
+                        onClick={() => onUpdateIncidentStatus(activeModalIncident, 'RESOLVED')}
+                      >
+                        <CheckCircle2 size={15} /> Mark resolved
+                      </button>
+                    )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -591,6 +1103,11 @@ export function ChangeDashboard({
           </div>
           <div className="insight-label">CAB approvals pending</div>
           <div className="insight-value tabular-nums">{data.cabPendingCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.cabPendingCount, 4)}
+            higherIsBetter={false}
+            period="vs last cycle"
+          />
           <div className="insight-detail">Ready for board decision</div>
         </div>
 
@@ -600,6 +1117,11 @@ export function ChangeDashboard({
           </div>
           <div className="insight-label">Upcoming changes</div>
           <div className="insight-value tabular-nums">{data.upcomingCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.upcomingCount, 2)}
+            higherIsBetter={true}
+            period="vs last cycle"
+          />
           <div className="insight-detail">Approved maintenance windows</div>
           <ArrowUpRight className="insight-arrow" size={15} />
         </button>
@@ -610,6 +1132,11 @@ export function ChangeDashboard({
           </div>
           <div className="insight-label">Failed implementations</div>
           <div className="insight-value tabular-nums">{data.failedCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.failedCount, 2)}
+            higherIsBetter={false}
+            period="vs last cycle"
+          />
           <div className="insight-detail">Rolled back &amp; under RCA</div>
         </div>
 
@@ -619,6 +1146,11 @@ export function ChangeDashboard({
           </div>
           <div className="insight-label">Change success rate</div>
           <div className="insight-value tabular-nums">{data.changeSuccessRate}%</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.changeSuccessRate, 82)}
+            higherIsBetter={true}
+            period="vs last cycle"
+          />
           <div className="insight-detail">Completed without rollback</div>
           <ArrowUpRight className="insight-arrow" size={15} />
         </button>
@@ -794,12 +1326,15 @@ export function ChangeDashboard({
 export function RiskDashboard({
   data,
   onUpdateTreatment,
+  onCreateRisk,
   busyId,
 }: {
   data: DashboardCategoriesData['risk'];
   onUpdateTreatment: (id: number, progress: number) => void;
+  onCreateRisk?: () => void;
   busyId: string | null;
 }) {
+  const [search, setSearch] = useState('');
   const [filterMode, setFilterMode] = useState<'OVERDUE' | 'ACTIVE' | 'ALL'>('ACTIVE');
   const [exposureMode, setExposureMode] = useState<ExposureMode>('INHERENT');
   const [heatmapSelection, setHeatmapSelection] = useState<HeatmapSelection>(null);
@@ -820,7 +1355,14 @@ export function RiskDashboard({
   }, [cellModal, modalBandRisks]);
 
   const visibleRisks = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return data.risks.filter((r) => {
+      if (q) {
+        const match = `${r.recordKey} ${r.title} ${r.service || ''} ${r.owner || ''} ${r.affectedAsset || ''}`
+          .toLowerCase()
+          .includes(q);
+        if (!match) return false;
+      }
       if (heatmapSelection) {
         if (['CLOSED', 'RESOLVED', 'REJECTED'].includes(r.status)) return false;
         const coords = getRiskCoordinates(r, heatmapSelection.mode);
@@ -836,7 +1378,7 @@ export function RiskDashboard({
       if (filterMode === 'ACTIVE') return !['CLOSED', 'RESOLVED', 'REJECTED'].includes(r.status);
       return true;
     });
-  }, [data.risks, filterMode, heatmapSelection]);
+  }, [data.risks, filterMode, heatmapSelection, search]);
 
   return (
     <div className="cat-stack">
@@ -847,6 +1389,11 @@ export function RiskDashboard({
           </div>
           <div className="insight-label">Active enterprise risks</div>
           <div className="insight-value tabular-nums">{data.totalActiveRisks}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.totalActiveRisks, 9)}
+            higherIsBetter={false}
+            period="vs last month"
+          />
           <div className="insight-detail">Across banking control domains</div>
         </div>
 
@@ -856,6 +1403,11 @@ export function RiskDashboard({
           </div>
           <div className="insight-label">Critical / high exposure</div>
           <div className="insight-value tabular-nums">{data.criticalHighCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.criticalHighCount, 7)}
+            higherIsBetter={false}
+            period="vs last month"
+          />
           <div className="insight-detail">Priority remediation required</div>
         </div>
 
@@ -871,6 +1423,11 @@ export function RiskDashboard({
           </div>
           <div className="insight-label">Overdue risks</div>
           <div className="insight-value tabular-nums">{data.overdueCount}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.overdueCount, 4)}
+            higherIsBetter={false}
+            period="vs last month"
+          />
           <div className="insight-detail">Past target treatment deadline</div>
           <ArrowUpRight className="insight-arrow" size={15} />
         </button>
@@ -881,6 +1438,11 @@ export function RiskDashboard({
           </div>
           <div className="insight-label">Avg. treatment progress</div>
           <div className="insight-value tabular-nums">{data.avgTreatmentProgress}%</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.avgTreatmentProgress, 52)}
+            higherIsBetter={true}
+            period="vs last month"
+          />
           <div className="insight-detail">Milestones completed</div>
         </div>
       </div>
@@ -964,24 +1526,44 @@ export function RiskDashboard({
                 : 'Track remediation milestones, overdue status, and residual exposure'}
             </p>
           </div>
-          <div className="seg-filter" role="tablist" aria-label="Filter risks">
-            {(['ACTIVE', 'OVERDUE', 'ALL'] as const).map((mode) => (
-              <button
-                key={mode}
-                className={!heatmapSelection && filterMode === mode ? 'active' : ''}
-                onClick={() => {
-                  setHeatmapSelection(null);
-                  setFilterMode(mode);
-                }}
-              >
-                {mode === 'ACTIVE'
-                  ? 'Active risks'
-                  : mode === 'OVERDUE'
-                  ? `Overdue (${data.overdueCount})`
-                  : 'All risks'}
+          <div className="heatmap-head-controls">
+            <div className="seg-filter" role="tablist" aria-label="Filter risks">
+              {(['ACTIVE', 'OVERDUE', 'ALL'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  className={!heatmapSelection && filterMode === mode ? 'active' : ''}
+                  onClick={() => {
+                    setHeatmapSelection(null);
+                    setFilterMode(mode);
+                  }}
+                >
+                  {mode === 'ACTIVE'
+                    ? 'Active risks'
+                    : mode === 'OVERDUE'
+                    ? `Overdue (${data.overdueCount})`
+                    : 'All risks'}
+                </button>
+              ))}
+            </div>
+            {onCreateRisk && (
+              <button type="button" className="btn-primary" onClick={onCreateRisk}>
+                <Plus size={15} /> Log risk
               </button>
-            ))}
+            )}
           </div>
+        </div>
+        <div className="table-toolbar">
+          <div className="search-box">
+            <Search size={16} />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search risk ID, control domain, asset or owner..."
+            />
+          </div>
+          <span className="cat-meta-text tabular-nums">
+            Showing {visibleRisks.length} of {data.risks.length} risks
+          </span>
         </div>
         <div className="table-wrap">
           <table>

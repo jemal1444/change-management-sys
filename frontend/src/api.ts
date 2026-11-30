@@ -24,6 +24,13 @@ export type WorkRecord = {
   mttdMinutes?: number;
   mttrMinutes?: number;
   slaTargetMinutes?: number;
+  shiftWindow?: string;
+  dayKey?: string;
+  cveRef?: string;
+  rolloutRing?: string;
+  compliancePct?: number;
+  backupVerified?: boolean;
+  category?: string;
   isOverdue?: boolean;
   daysOverdue?: number;
 };
@@ -123,7 +130,9 @@ export type DashboardCategoriesData = {
     mttrMinutes: number;
     slaCompliancePct: number;
     severityBreakdown: { severity: string; alerts: number; incidents: number }[];
-    responseTrend: { day: string; critical: number; high: number; medium: number; mttr: number }[];
+    timeBuckets7d?: { dayKey: string; short: string; label: string; isToday: boolean }[];
+    shiftWindows?: { key: string; label: string; short: string; context: string }[];
+    responseTrend: { day: string; dayKey?: string; critical: number; high: number; medium: number; mttr: number }[];
     alerts: SocAlert[];
     incidents: WorkRecord[];
   };
@@ -203,3 +212,22 @@ export async function updateRiskTreatment(id: number, progress: number): Promise
   if (!r.ok) throw new Error(`Risk treatment update failed (${r.status})`);
   return r.json();
 }
+
+export async function updateRecordStatus(
+  record: WorkRecord,
+  status: string
+): Promise<WorkRecord> {
+  const r = await fetch(`${API}/records/${record.id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify({
+      type: record.type,
+      title: record.title,
+      status,
+      priority: record.priority,
+    }),
+  });
+  if (!r.ok) throw new Error(`Unable to update record (${r.status})`);
+  return r.json();
+}
+

@@ -246,4 +246,89 @@
 .artifact-code-wrap{padding:16px 20px 20px}
 .artifact-pre{margin:0;padding:16px;border-radius:9px;background:#0f172a;color:#e2e8f0;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;overflow-x:auto;max-height:420px}
 
+/* SOC Incident Severity x Time Heatmap */
+.soc-heatmap-panel{margin-bottom:18px;overflow:hidden}
+.soc-peak-strip{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 21px;background:#f8fafd;border-bottom:1px solid #edf1f6;flex-wrap:wrap}
+.soc-peak-metrics{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.soc-peak-kicker{font-size:10px;font-weight:700;color:#b42b38;letter-spacing:.3px}
+.soc-peak-metrics b{font:700 12px Manrope;color:#1b2940}
+
+.soc-heatmap-scroll{width:100%;overflow-x:auto;padding:16px 20px 8px}
+.soc-heatmap-grid{display:flex;flex-direction:column;gap:7px;min-width:680px}
+.soc-heatmap-row-group{display:grid;grid-template-columns:inherit;gap:7px;align-items:stretch}
+
+.soc-sev-axis{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;padding:8px 10px;border:1px solid #e7ecf3;border-radius:8px;background:#fbfcfe;text-align:left;transition:border-color .15s,background .15s}
+.soc-sev-axis:hover{border-color:#9dbbed;background:#fff}
+.soc-sev-axis.selected{border-color:#2866d8;background:#eff5ff}
+.soc-sev-line{display:flex;align-items:center;gap:6px}
+.soc-sev-line b{font:700 11px Manrope;color:#22334d}
+.soc-sev-axis small{font-size:9px;color:#78869c}
+
+.sev-dot-critical{width:8px;height:8px;border-radius:2px;background:#d63c49;display:inline-block;flex-shrink:0}
+.sev-dot-high{width:8px;height:8px;border-radius:2px;background:#d97706;display:inline-block;flex-shrink:0}
+.sev-dot-medium{width:8px;height:8px;border-radius:2px;background:#2866d8;display:inline-block;flex-shrink:0}
+.sev-dot-low{width:8px;height:8px;border-radius:2px;background:#239e6d;display:inline-block;flex-shrink:0}
+
+.soc-heat-cell{border:1px solid #edf1f6;border-radius:8px;padding:10px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;background:#f8fafd;color:#7e8ba0;transition:transform .12s,border-color .15s,opacity .15s}
+.soc-heat-cell strong{font:800 15px Manrope;line-height:1}
+.soc-heat-cell small{font-size:9px;opacity:.88;white-space:nowrap}
+.soc-heat-cell:hover{transform:translateY(-1px);border-color:#2866d8}
+.soc-heat-cell:focus-visible,.soc-sev-axis:focus-visible,.soc-time-col-btn:focus-visible{outline:2px solid #2866d8;outline-offset:1px}
+.soc-heat-cell.selected{outline:2px solid #2866d8;outline-offset:1px}
+.soc-heat-cell.dimmed{opacity:.35}
+.soc-heat-cell.in-peak-col{box-shadow:inset 0 0 0 1px rgba(180,43,56,.28)}
+
+/* Severity intensity scales with WCAG AA readable foregrounds */
+.soc-heat-cell.level-0{background:#f8fafd;color:#93a0b4;border-color:#edf1f6}
+.soc-heat-cell.sev-critical.level-1{background:#ffeff1;color:#9c222d;border-color:#f6cfd4}
+.soc-heat-cell.sev-critical.level-2{background:#ffd6db;color:#821822;border-color:#f0a6af}
+.soc-heat-cell.sev-critical.level-3{background:#d93644;color:#ffffff;border-color:#b82532}
+
+.soc-heat-cell.sev-high.level-1{background:#fff6e8;color:#93530c;border-color:#f4ddba}
+.soc-heat-cell.sev-high.level-2{background:#ffe5bf;color:#7a4105;border-color:#efc284}
+.soc-heat-cell.sev-high.level-3{background:#d97706;color:#ffffff;border-color:#b45d04}
+
+.soc-heat-cell.sev-medium.level-1{background:#eef4ff;color:#234ea0;border-color:#d4e2fa}
+.soc-heat-cell.sev-medium.level-2{background:#d6e6ff;color:#1b3e84;border-color:#adc8f7}
+.soc-heat-cell.sev-medium.level-3{background:#2866d8;color:#ffffff;border-color:#1e50ad}
+
+.soc-heat-cell.sev-low.level-1{background:#ecf9f2;color:#1d6b4b;border-color:#ccecd9}
+.soc-heat-cell.sev-low.level-2{background:#ccf0dd;color:#14553a;border-color:#9addba}
+.soc-heat-cell.sev-low.level-3{background:#1f9968;color:#ffffff;border-color:#177a52}
+
+.soc-x-header-row{margin-top:2px}
+.soc-x-corner{display:flex;align-items:center;justify-content:flex-end;padding-right:8px;font-size:9px;color:#7e8ba0;font-weight:600}
+.soc-time-col-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:8px 6px;border:1px solid #e7ecf3;border-radius:8px;background:#fbfcfe;text-align:center;transition:border-color .15s,background .15s}
+.soc-time-col-btn:hover{border-color:#9dbbed;background:#fff}
+.soc-time-col-btn.is-peak{border-color:#ebadb3;background:#fff7f8}
+.soc-time-col-btn.selected{border-color:#2866d8;background:#eff5ff}
+.soc-time-col-btn b{font:700 10px Manrope;color:#22334d;white-space:nowrap}
+.soc-time-col-btn.is-peak b{color:#a82430}
+.soc-time-col-btn small{font-size:8px;color:#78869c;white-space:nowrap}
+.soc-col-score{font-size:8px;font-weight:700;color:#516178;margin-top:1px;white-space:nowrap}
+
+.soc-heatmap-footer-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 20px 14px;flex-wrap:wrap}
+.soc-sev-chips{margin-top:0;justify-content:flex-start}
+.soc-intensity-legend{display:flex;align-items:center;gap:6px}
+.soc-legend-swatch{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:20px;padding:0 6px;border-radius:5px;font-size:9px;font-weight:700;border:1px solid #e3e9f2}
+.soc-legend-swatch.level-0{background:#f8fafd;color:#7e8ba0}
+.soc-legend-swatch.level-1{background:#eef4ff;color:#234ea0;border-color:#d4e2fa}
+.soc-legend-swatch.level-2{background:#ffe5bf;color:#7a4105;border-color:#efc284}
+.soc-legend-swatch.level-3{background:#d93644;color:#ffffff;border-color:#b82532}
+
+.inspector-band.sev-badge-critical{background:#ffecee;color:#b42b38}
+.inspector-band.sev-badge-high{background:#fff0e2;color:#b85814}
+.inspector-band.sev-badge-medium{background:#eef4ff;color:#234ea0}
+.inspector-band.sev-badge-low{background:#ecf9f2;color:#1d6b4b}
+
+/* Dashboard KPI Trend Indicators */
+.insight-trend{display:flex;align-items:center;gap:6px;margin:4px 0 6px;flex-wrap:wrap}
+.trend-delta{display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border-radius:5px;font-size:10px;font-weight:700;line-height:1.25}
+.trend-delta.good{background:#eaf8f1;color:#1c8559}
+.trend-delta.bad{background:#ffeff1;color:#b8333f}
+.trend-delta.flat{background:#f1f5f9;color:#64748b}
+.trend-period{font-size:9px;color:#8a97aa;white-space:nowrap}
+.category-launch-card .insight-trend{margin:0 0 10px}
+
+
 
