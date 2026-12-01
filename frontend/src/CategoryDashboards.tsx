@@ -43,9 +43,12 @@ import {
 import { AutomationRule, BankIntegration, WorkflowEntityDomain } from './enterpriseApi';
 import {
   ExposureMode,
+  getRiskCategory,
+  getRiskCategoryColor,
   getRiskCoordinates,
   HeatmapCellContext,
   HeatmapSelection,
+  RiskBand,
   RiskImpactHeatmap,
 } from './RiskImpactHeatmap';
 import {
@@ -57,9 +60,10 @@ import {
   SocIncidentHeatmap,
   TimeGranularity,
 } from './SocIncidentHeatmap';
+import { TelemetryCommandDeck } from './TelemetryCommandDeck';
 import { calcPctDelta, TrendIndicator } from './TrendIndicator';
 import { WorkflowCycleStepper } from './WorkflowCycleStepper';
-import { inferWorkflowStep } from './workflows';
+import { inferWorkflowStep, MODULE_WORKFLOWS } from './workflows';
 
 const DARK_TOOLTIP = {
   backgroundColor: '#0d1523',
@@ -1214,8 +1218,276 @@ export function ChangeDashboard({
   busyId: string | null;
   onNavigate: (target: string) => void;
 }) {
+  const [selectedScope, setSelectedScope] = useState('ALL');
+  const [selectedQueueFilter, setSelectedQueueFilter] = useState<string | null>(null);
+
+  const allTrackedChanges = useMemo(() => {
+    const map = new Map<string, CabChangeItem>();
+    for (const c of [...data.cabQueue, ...data.upcomingChanges, ...data.failedChanges]) {
+      map.set(c.id, c);
+    }
+    return Array.from(map.values());
+  }, [data]);
+
+  const filteredQueue = useMemo(() => {
+    return data.cabQueue.filter((chg) => {
+      if (selectedQueueFilter && chg.priority !== selectedQueueFilter) return false;
+      if (selectedScope === 'CORE' && !chg.businessService?.toLowerCase().includes('core')) return false;
+      if (selectedScope === 'DIGITAL' && !chg.businessService?.toLowerCase().includes('digital')) return false;
+      if (selectedScope === 'PAYMENTS' && !chg.businessService?.toLowerCase().includes('pay')) return false;
+      return true;
+    });
+  }, [data.cabQueue, selectedQueueFilter, selectedScope]);
+
+  const wfSteps = MODULE_WORKFLOWS.CHANGE.steps;
+  const backupVerifiedCount = allTrackedChanges.filter((c) => c.backupVerified !== false).length;
+
   return (
     <div className="cat-stack">
+      <TelemetryCommandDeck
+        overviewTitle="Change & CAB Overview"
+        overviewSubtitle="Controlled RFC velocity & success telemetry"
+        overviewSpark={[
+          { label: 'W-5', value: 76 },
+          { label: 'W-4', value: 81 },
+          { label: 'W-3', value: 84 },
+          { label: 'W-2', value: 87 },
+          { label: 'W-1', value: 89 },
+          { label: 'Now', value: data.changeSuccessRate },
+        ]}
+        overviewSparkColor="#22d3ee"
+        overviewMetrics={[
+          {
+            label: 'CAB Queue',
+            value: data.cabPendingCount,
+            deltaPct: calcPctDelta(data.cabPendingCount, 4),
+            higherIsBetter: false,
+          },
+          {
+            label: 'Scheduled',
+            value: data.upcomingCount,
+            deltaPct: calcPctDelta(data.upcomingCount, 2),
+            higherIsBetter: true,
+          },
+          {
+            label: 'Failed',
+            value: data.failedCount,
+            deltaPct: calcPctDelta(data.failedCount, 2),
+            higherIsBetter: false,
+          },
+          {
+            label: 'Success %',
+            value: `${data.changeSuccessRate}%`,
+            deltaPct: calcPctDelta(data.changeSuccessRate, 82),
+            higherIsBetter: true,
+          },
+        ]}
+        breakdownTitle="RFCs by Priority"
+        breakdownSubtitle="CAB & scheduled scope"
+        breakdownTotal={allTrackedChanges.length}
+        breakdownSlices={[
+          { name: 'Critical', value: Math.max(1, allTrackedChanges.filter((c) => c.priority === 'CRITICAL').length), color: '#f43f5e', filterKey: 'CRITICAL' },
+          { name: 'High', value: Math.max(1, allTrackedChanges.filter((c) => c.priority === 'HIGH').length), color: '#f97316', filterKey: 'HIGH' },
+          { name: 'Medium', value: Math.max(1, allTrackedChanges.filter((c) => c.priority === 'MEDIUM').length), color: '#eab308', filterKey: 'MEDIUM' },
+          { name: 'Low', value: Math.max(1, allTrackedChanges.filter((c) => c.priority === 'LOW').length), color: '#10b981', filterKey: 'LOW' },
+        ]}
+        onSelectBreakdown={(prio) =>
+          setSelectedQueueFilter((prev) => (prev === prio ? null : prio || null))
+        }
+        feedTitle="Live Change Activity Feed"
+        feedSubtitle={selectedQueueFilter ? `Filtered: ${selectedQueueFilter}` : 'CAB & window updates'}
+        feedItems={allTrackedChanges.slice(0, 5).map((chg, idx) => ({
+          id: chg.id,
+          severity: (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(chg.priority)
+            ? chg.priority
+            : 'MEDIUM') as 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW',
+          title: chg.title,
+          subtitle: `${chg.changeKey} · Stage ${chg.nextStage || chg.status}`,
+          timestamp: idx === 0 ? '14:32:10' : idx === 1 ? '14:15:44' : idx === 2 ? '13:48:19' : '11:20:05',
+          onClick: () => onNavigate('CHANGE'),
+        }))}
+        hubTitle="Change Blast-Radius & CAB Shield Topology"
+        hubSubtitle="Click any banking tier to filter the CAB authorization queue"
+        hubScopes={[
+          { key: 'ALL', label: 'All Change Scopes' },
+          { key: 'CORE', label: 'Core Banking (CBS)' },
+          { key: 'PAYMENTS', label: 'Payment Switch' },
+          { key: 'DIGITAL', label: 'Digital Channels' },
+        ]}
+        selectedScope={selectedScope}
+        onSelectScope={setSelectedScope}
+        hubCenterHeadline={data.failedCount > 0 ? 'ROLLBACK RCA GUARD ACTIVE' : 'CAB GOVERNANCE ARMED'}
+        hubCenterSubline={`${data.cabPendingCount} awaiting CAB · ${backupVerifiedCount}/${Math.max(1, allTrackedChanges.length)} backups verified`}
+        hubCenterTone={data.failedCount > 0 ? 'warn' : 'nominal'}
+        topologyNodes={[
+          {
+            id: 'chg-cbs',
+            label: 'Core Banking (CBS)',
+            sub: 'CAB pending',
+            x: 132,
+            y: 84,
+            count: data.cabQueue.filter((c) => c.businessService?.includes('Core')).length,
+            status: data.cabQueue.some((c) => c.businessService?.includes('Core')) ? 'warn' : 'nominal',
+            scopeKey: 'CORE',
+          },
+          {
+            id: 'chg-pay',
+            label: 'Payment Switch',
+            sub: 'scheduled',
+            x: 320,
+            y: 44,
+            count: data.upcomingChanges.filter((c) => c.businessService?.includes('Pay')).length,
+            status: 'nominal',
+            scopeKey: 'PAYMENTS',
+          },
+          {
+            id: 'chg-dig',
+            label: 'Digital APIs',
+            sub: 'RFCs',
+            x: 508,
+            y: 84,
+            count: allTrackedChanges.filter((c) => c.businessService?.includes('Digital')).length,
+            status: data.failedCount > 0 ? 'alert' : 'nominal',
+            scopeKey: 'DIGITAL',
+          },
+          {
+            id: 'chg-bak',
+            label: 'Rollback Snapshots',
+            sub: 'verified',
+            x: 122,
+            y: 224,
+            count: backupVerifiedCount,
+            status: 'nominal',
+            scopeKey: 'ALL',
+          },
+          {
+            id: 'chg-blk',
+            label: 'CBS Freeze Guard',
+            sub: 'collision check',
+            x: 518,
+            y: 224,
+            count: data.upcomingCount,
+            status: 'nominal',
+            scopeKey: 'ALL',
+          },
+          {
+            id: 'chg-cab',
+            label: '4-Stage Sign-Off',
+            sub: 'awaiting CAB',
+            x: 320,
+            y: 262,
+            count: data.cabPendingCount,
+            status: data.cabPendingCount > 2 ? 'warn' : 'nominal',
+            scopeKey: 'ALL',
+          },
+        ]}
+        infraCards={[
+          {
+            id: 'chg-core-card',
+            title: 'Core Banking',
+            subtitle: 'Change Readiness',
+            icon: 'database',
+            primaryLabel: 'Success %',
+            primaryValue: `${data.changeSuccessRate}%`,
+            secondaryLabel: 'Pending CAB',
+            secondaryValue: data.cabPendingCount,
+            sparkData: [
+              { t: '1', v: 82 },
+              { t: '2', v: 85 },
+              { t: '3', v: 88 },
+              { t: '4', v: 90 },
+              { t: '5', v: data.changeSuccessRate },
+            ],
+            onClick: () => setSelectedScope(selectedScope === 'CORE' ? 'ALL' : 'CORE'),
+          },
+          {
+            id: 'chg-win-card',
+            title: 'Maintenance',
+            subtitle: 'Scheduled Windows',
+            icon: 'server',
+            primaryLabel: 'Scheduled',
+            primaryValue: data.upcomingCount,
+            secondaryLabel: 'Rolled Back',
+            secondaryValue: data.failedCount,
+            sparkData: [
+              { t: '1', v: 75 },
+              { t: '2', v: 80 },
+              { t: '3', v: 86 },
+              { t: '4', v: 91 },
+              { t: '5', v: 94 },
+            ],
+            onClick: () => onNavigate('CALENDAR'),
+          },
+          {
+            id: 'chg-sod-card',
+            title: 'Maker-Checker',
+            subtitle: 'SoD Enforcement',
+            icon: 'shield',
+            primaryLabel: 'Backed Up',
+            primaryValue: backupVerifiedCount,
+            secondaryLabel: 'Failed',
+            secondaryValue: data.failedCount,
+            sparkData: [
+              { t: '1', v: 90 },
+              { t: '2', v: 92 },
+              { t: '3', v: 95 },
+              { t: '4', v: 96 },
+              { t: '5', v: 98 },
+            ],
+            onClick: () => onNavigate('CHANGE'),
+          },
+        ]}
+        engineTitle="CAB & Lifecycle Engine"
+        engineSubtitle="14-step controlled RFC governance"
+        engineProgressLabel="Change Success Rate"
+        engineProgressPct={data.changeSuccessRate}
+        engineStages={[
+          {
+            id: 'c1',
+            label: wfSteps[3]?.label || 'Impact & Risk Assessment',
+            meta: 'Risk score 0–25 gated',
+            onClick: () => onNavigate('CHANGE'),
+          },
+          {
+            id: 'c2',
+            label: wfSteps[4]?.label || '4-Stage SoD Approvals',
+            meta: `${data.cabPendingCount} awaiting decision`,
+            active: data.cabPendingCount > 0,
+            onClick: () => onNavigate('APPROVALS'),
+          },
+          {
+            id: 'c3',
+            label: wfSteps[8]?.label || 'Maintenance Scheduling',
+            meta: `${data.upcomingCount} windows booked`,
+            onClick: () => onNavigate('CALENDAR'),
+          },
+          {
+            id: 'c4',
+            label: wfSteps[11]?.label || 'Post-Implementation PIR',
+            meta: `${data.failedCount} in RCA review`,
+            onClick: () => onNavigate('CHANGE'),
+          },
+        ]}
+        vectorsTitle="Change Distribution"
+        vectorsSubtitle="By domain category"
+        vectors={[
+          { name: 'Core Banking Patches', pct: 36, valueText: '36%', color: '#22d3ee' },
+          { name: 'Security & Firewall', pct: 28, valueText: '28%', color: '#f97316' },
+          { name: 'Database / Middleware', pct: 22, valueText: '22%', color: '#eab308' },
+          { name: 'Digital API Channels', pct: 14, valueText: '14%', color: '#10b981' },
+        ]}
+        complianceTitle="Governance Compliance"
+        complianceSubtitle="Audit & Blackout Checks"
+        complianceRings={[
+          { label: 'Success', subLabel: 'No Rollback', pct: data.changeSuccessRate, color: '#10b981', onClick: () => onNavigate('CHANGE') },
+          { label: 'Backup', subLabel: 'Verified', pct: 95, color: '#22d3ee', onClick: () => onNavigate('CHANGE') },
+          { label: 'SoD Gate', subLabel: 'Enforced', pct: 100, color: '#38bdf8', onClick: () => onNavigate('IDENTITY') },
+          { label: 'Blackout', subLabel: '0 Conflicts', pct: 100, color: '#10b981', onClick: () => onNavigate('CALENDAR') },
+        ]}
+        complianceActionLabel="Open Full 14-Step RFC Workspace"
+        onComplianceAction={() => onNavigate('CHANGE')}
+      />
+
       <div className="insight-grid">
         <div className="insight-card static-card">
           <div className="insight-icon amber">
@@ -1303,8 +1575,8 @@ export function ChangeDashboard({
               </tr>
             </thead>
             <tbody>
-              {data.cabQueue.length ? (
-                data.cabQueue.map((chg: CabChangeItem) => {
+              {filteredQueue.length ? (
+                filteredQueue.map((chg: CabChangeItem) => {
                   const stage = chg.nextStage || 'CAB';
                   return (
                     <tr key={chg.id}>
@@ -1460,6 +1732,7 @@ export function RiskDashboard({
   const [filterMode, setFilterMode] = useState<'OVERDUE' | 'ACTIVE' | 'ALL'>('ACTIVE');
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [exposureMode, setExposureMode] = useState<ExposureMode>('INHERENT');
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [heatmapSelection, setHeatmapSelection] = useState<HeatmapSelection>(null);
   const [cellModal, setCellModal] = useState<{
     context: HeatmapCellContext;
@@ -1474,6 +1747,55 @@ export function RiskDashboard({
     }
     return counts;
   }, [data.risks]);
+
+  const categoryDistribution = useMemo(() => {
+    const activeRisks = data.risks.filter(
+      (r) => !['CLOSED', 'RESOLVED', 'REJECTED'].includes(r.status)
+    );
+    const total = Math.max(1, activeRisks.length);
+    const grouped = new Map<
+      string,
+      {
+        category: string;
+        color: string;
+        total: number;
+        bands: Record<RiskBand, number>;
+        avgScore: number;
+        scoreSum: number;
+      }
+    >();
+
+    for (const r of activeRisks) {
+      const category = getRiskCategory(r);
+      const coords = getRiskCoordinates(r, exposureMode);
+      const entry = grouped.get(category) ?? {
+        category,
+        color: getRiskCategoryColor(category),
+        total: 0,
+        bands: { LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 },
+        avgScore: 0,
+        scoreSum: 0,
+      };
+      entry.total += 1;
+      entry.bands[coords.band] += 1;
+      entry.scoreSum += coords.score;
+      entry.avgScore = Math.round((entry.scoreSum / entry.total) * 10) / 10;
+      grouped.set(category, entry);
+    }
+
+    return Array.from(grouped.values())
+      .map((item) => ({
+        ...item,
+        sharePct: Math.round((item.total / total) * 100),
+      }))
+      .sort(
+        (a, b) =>
+          b.bands.CRITICAL - a.bands.CRITICAL ||
+          b.total - a.total ||
+          b.avgScore - a.avgScore ||
+          a.category.localeCompare(b.category)
+      );
+  }, [data.risks, exposureMode]);
 
   const modalBandRisks = useMemo(() => {
     if (!cellModal) return [];
@@ -1490,6 +1812,9 @@ export function RiskDashboard({
     const q = search.trim().toLowerCase();
     return data.risks.filter((r) => {
       if (selectedStep !== null && inferWorkflowStep('RISK', r.status, r.workflowStep) !== selectedStep) {
+        return false;
+      }
+      if (selectedCategory && getRiskCategory(r) !== selectedCategory) {
         return false;
       }
       if (q) {
@@ -1513,7 +1838,7 @@ export function RiskDashboard({
       if (filterMode === 'ACTIVE') return !['CLOSED', 'RESOLVED', 'REJECTED'].includes(r.status);
       return true;
     });
-  }, [data.risks, filterMode, heatmapSelection, search, selectedStep]);
+  }, [data.risks, filterMode, heatmapSelection, search, selectedCategory, selectedStep]);
 
   return (
     <div className="cat-stack">
@@ -1536,7 +1861,7 @@ export function RiskDashboard({
             higherIsBetter={false}
             period="vs last month"
           />
-          <div className="insight-detail">Across banking control domains</div>
+          <div className="insight-detail">Across {categoryDistribution.length} risk categories</div>
         </div>
 
         <div className="insight-card static-card">
@@ -1557,6 +1882,7 @@ export function RiskDashboard({
           className="insight-card"
           onClick={() => {
             setHeatmapSelection(null);
+            setSelectedCategory(null);
             setFilterMode('OVERDUE');
           }}
         >
@@ -1596,6 +1922,8 @@ export function RiskDashboard({
           onSelect={setHeatmapSelection}
           mode={exposureMode}
           onModeChange={setExposureMode}
+          selectedCategory={selectedCategory}
+          onCategoryChange={setSelectedCategory}
           onOpenCellModal={(ctx, focusedRisk) =>
             setCellModal({
               context: ctx,
@@ -1608,35 +1936,108 @@ export function RiskDashboard({
           <div className="panel-head">
             <div>
               <h3>
-                <ClipboardCheck size={16} /> Treatment progress &amp; overdue summary
+                <ClipboardCheck size={16} /> Categorized risk distribution &amp; treatment
               </h3>
-              <p>Remediation completion by risk treatment strategy</p>
+              <p>
+                {exposureMode === 'INHERENT' ? 'Inherent' : 'Residual'} severity breakdown by banking domain · click a category to filter
+              </p>
             </div>
+            {selectedCategory && (
+              <button
+                type="button"
+                className="btn-inline"
+                onClick={() => setSelectedCategory(null)}
+              >
+                <X size={12} /> All categories
+              </button>
+            )}
           </div>
-          <div className="framework-list">
-            {data.treatmentByStrategy.map((item) => (
-              <div className="framework-row" key={item.strategy}>
-                <div className="framework-top">
-                  <div>
-                    <b>{formatLabel(item.strategy)}</b>
-                    <span className="cat-meta-text tabular-nums">{item.count} assigned risks</span>
+
+          <div className="risk-cat-dist-list">
+            {categoryDistribution.map((cat) => {
+              const active = selectedCategory === cat.category;
+              return (
+                <button
+                  key={cat.category}
+                  type="button"
+                  aria-pressed={active}
+                  className={`risk-cat-row ${active ? 'selected' : ''}`}
+                  onClick={() => setSelectedCategory(active ? null : cat.category)}
+                >
+                  <div className="risk-cat-row-top">
+                    <div className="risk-cat-name">
+                      <i style={{ background: cat.color }} />
+                      <b>{cat.category}</b>
+                    </div>
+                    <div className="risk-cat-metrics tabular-nums">
+                      <span>Avg {cat.avgScore}/25</span>
+                      <strong>
+                        {cat.total} ({cat.sharePct}%)
+                      </strong>
+                    </div>
                   </div>
-                  <div className="framework-score tabular-nums">
-                    <strong>{item.progressPct}%</strong>
+                  <div className="risk-cat-stacked-bar" aria-hidden="true">
+                    {cat.bands.CRITICAL > 0 && (
+                      <span
+                        className="seg-crit"
+                        style={{ width: `${(cat.bands.CRITICAL / cat.total) * 100}%` }}
+                      />
+                    )}
+                    {cat.bands.HIGH > 0 && (
+                      <span
+                        className="seg-high"
+                        style={{ width: `${(cat.bands.HIGH / cat.total) * 100}%` }}
+                      />
+                    )}
+                    {cat.bands.MEDIUM > 0 && (
+                      <span
+                        className="seg-med"
+                        style={{ width: `${(cat.bands.MEDIUM / cat.total) * 100}%` }}
+                      />
+                    )}
+                    {cat.bands.LOW > 0 && (
+                      <span
+                        className="seg-low"
+                        style={{ width: `${(cat.bands.LOW / cat.total) * 100}%` }}
+                      />
+                    )}
                   </div>
-                </div>
-                <div className="progress-track">
-                  <span
-                    className={item.progressPct >= 75 ? 'bar-green' : 'bar-blue'}
-                    style={{ width: `${Math.max(4, item.progressPct)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+                  <div className="risk-cat-band-counts tabular-nums">
+                    {cat.bands.CRITICAL > 0 && <em className="t-crit">{cat.bands.CRITICAL} Crit</em>}
+                    {cat.bands.HIGH > 0 && <em className="t-high">{cat.bands.HIGH} High</em>}
+                    {cat.bands.MEDIUM > 0 && <em className="t-med">{cat.bands.MEDIUM} Med</em>}
+                    {cat.bands.LOW > 0 && <em className="t-low">{cat.bands.LOW} Low</em>}
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           <div className="overdue-callout-list">
-            <div className="overdue-subhead">Overdue remediation alerts</div>
+            <div className="overdue-subhead">Treatment strategy progress</div>
+            <div className="risk-strategy-compact">
+              {data.treatmentByStrategy.map((item) => (
+                <div className="framework-row" key={item.strategy}>
+                  <div className="framework-top">
+                    <div>
+                      <b>{formatLabel(item.strategy)}</b>
+                      <span className="cat-meta-text tabular-nums">{item.count} assigned risks</span>
+                    </div>
+                    <div className="framework-score tabular-nums">
+                      <strong>{item.progressPct}%</strong>
+                    </div>
+                  </div>
+                  <div className="progress-track">
+                    <span
+                      className={item.progressPct >= 75 ? 'bar-green' : 'bar-blue'}
+                      style={{ width: `${Math.max(4, item.progressPct)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="overdue-subhead" style={{ marginTop: 12 }}>Overdue remediation alerts</div>
             {data.overdueRisks.length ? (
               data.overdueRisks.map((r) => (
                 <div className="overdue-item" key={r.id}>
@@ -1661,8 +2062,9 @@ export function RiskDashboard({
               <ShieldAlert size={16} /> Risk register &amp; treatment tracker
             </h3>
             <p>
+              {selectedCategory ? `Category: ${selectedCategory} · ` : ''}
               {heatmapSelection?.kind === 'CELL'
-                ? `Filtered to ${heatmapSelection.mode.toLowerCase()} exposure · Frequency F${heatmapSelection.frequency} × Impact I${heatmapSelection.impact}`
+                ? `Filtered to ${heatmapSelection.mode.toLowerCase()} exposure · Probability P${heatmapSelection.frequency} × Impact I${heatmapSelection.impact}`
                 : heatmapSelection?.kind === 'BAND'
                 ? `Filtered to ${heatmapSelection.mode.toLowerCase()} ${heatmapSelection.band.toLowerCase()} exposure band`
                 : 'Track remediation milestones, overdue status, and residual exposure'}
@@ -1712,8 +2114,8 @@ export function RiskDashboard({
             <thead>
               <tr>
                 <th>RISK KEY</th>
-                <th>RISK DESCRIPTION</th>
-                <th>EXPOSURE (L&times;I)</th>
+                <th>RISK DESCRIPTION &amp; CATEGORY</th>
+                <th>EXPOSURE (P&times;I)</th>
                 <th>DUE / SLA</th>
                 <th>TREATMENT PROGRESS</th>
                 <th>UPDATE</th>
@@ -1724,6 +2126,8 @@ export function RiskDashboard({
                 visibleRisks.map((risk: WorkRecord) => {
                   const pct = risk.treatmentProgress ?? 40;
                   const score = (risk.likelihood ?? 3) * (risk.impact ?? 3);
+                  const category = getRiskCategory(risk);
+                  const categoryColor = getRiskCategoryColor(category);
                   return (
                     <tr
                       key={risk.id}
@@ -1756,7 +2160,8 @@ export function RiskDashboard({
                       <td>
                         <b className="record-title">{risk.title}</b>
                         <small>
-                          {risk.service || 'Enterprise'} · {formatLabel(risk.treatmentStrategy || 'MITIGATE')}
+                          <span className="risk-table-cat-dot" style={{ background: categoryColor }} />
+                          {category} · {formatLabel(risk.treatmentStrategy || 'MITIGATE')}
                         </small>
                       </td>
                       <td>
@@ -1765,7 +2170,7 @@ export function RiskDashboard({
                           {risk.priority}
                         </span>
                         <small className="tabular-nums">
-                          Score {score}/25 (L{risk.likelihood ?? 3}&times;I{risk.impact ?? 3})
+                          Score {score}/25 (P{risk.likelihood ?? 3}&times;I{risk.impact ?? 3})
                         </small>
                       </td>
                       <td>
@@ -1846,17 +2251,17 @@ export function RiskDashboard({
                     {cellModal.context.band}
                   </span>
                   <span className="cat-meta-text tabular-nums">
-                    F{cellModal.context.frequency} ({cellModal.context.freqLabel}) &times; I
+                    P{cellModal.context.frequency} ({cellModal.context.freqLabel}) &times; I
                     {cellModal.context.impact} ({cellModal.context.impactLabel}) · Score{' '}
                     {cellModal.context.score}/25 · {cellModal.context.mode.toLowerCase()}
                   </span>
                 </div>
                 <h2 id="risk-band-modal-title">
-                  Frequency-impact band details ({modalBandRisks.length}{' '}
+                  Probability-impact band details ({modalBandRisks.length}{' '}
                   {modalBandRisks.length === 1 ? 'risk' : 'risks'})
                 </h2>
                 <p>
-                  Select any risk in this frequency-impact band to inspect exposure metadata and update treatment progress.
+                  Select any risk in this probability-impact band to inspect exposure metadata and update treatment progress.
                 </p>
               </div>
               <button
@@ -1940,9 +2345,9 @@ export function RiskDashboard({
                     <b>{formatLabel(activeModalRisk.treatmentStrategy || 'MITIGATE')}</b>
                   </div>
                   <div>
-                    <small>Inherent score (F&times;I)</small>
+                    <small>Inherent score (P&times;I)</small>
                     <b className="tabular-nums">
-                      {(activeModalRisk.likelihood ?? 3) * (activeModalRisk.impact ?? 3)}/25 (F
+                      {(activeModalRisk.likelihood ?? 3) * (activeModalRisk.impact ?? 3)}/25 (P
                       {activeModalRisk.likelihood ?? 3}&times;I{activeModalRisk.impact ?? 3})
                     </b>
                   </div>

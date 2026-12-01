@@ -16,4 +16,4 @@ Workflow definitions are versioned. Instances retain the exact definition versio
 10. Independent verification and post-implementation review are completed.
 11. Change is closed, failed or sent to recovery/escalation.
 
-The current reference API persists ordered approval decisions and prevents requester/implementer self-approval. Production authorization must additionally map each approval stage to a bank-approved Keycloak role/group and enforce it server-side before go-live.
+The current reference API persists ordered approval decisions and prevents requester/implementer self-approval. Production authorization must additionally map each approval stage to a bank-approved RBAC role and enforce it server-side before go-live.

@@ -13,10 +13,12 @@ export function TrendIndicator({
   changePct,
   higherIsBetter = true,
   period = 'vs last period',
+  compact = false,
 }: {
   changePct: number;
   higherIsBetter?: boolean;
   period?: string;
+  compact?: boolean;
 }) {
   const rounded = Math.round(changePct * 10) / 10;
   const isFlat = Math.abs(rounded) < 0.05;
@@ -24,6 +26,24 @@ export function TrendIndicator({
   const isPositive = isFlat ? null : higherIsBetter ? isUp : !isUp;
   const toneClass = isFlat ? 'flat' : isPositive ? 'good' : 'bad';
   const sign = isUp ? '+' : '';
+
+  if (compact) {
+    return (
+      <span
+        className={`trend-inline ${toneClass} tabular-nums`}
+        aria-label={`${sign}${rounded.toFixed(1)}% ${period}`}
+      >
+        {isFlat ? (
+          <Minus size={10} strokeWidth={2.5} aria-hidden="true" />
+        ) : isUp ? (
+          <ArrowUp size={10} strokeWidth={2.5} aria-hidden="true" />
+        ) : (
+          <ArrowDown size={10} strokeWidth={2.5} aria-hidden="true" />
+        )}
+        {Math.abs(rounded).toFixed(1)}%
+      </span>
+    );
+  }
 
   return (
     <div

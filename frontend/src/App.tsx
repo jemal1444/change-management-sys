@@ -24,6 +24,7 @@ import {
   Layers,
   LayoutDashboard,
   LockKeyhole,
+  LogOut,
   Menu,
   PackageCheck,
   Plus,
@@ -38,6 +39,14 @@ import {
   Workflow,
   X,
 } from 'lucide-react';
+import {
+  AuthUser,
+  clearSessionToken,
+  getAuthStatus,
+  logoutSession,
+  READ_ONLY_ROLES,
+} from './auth';
+import { AuthScreen } from './AuthScreen';
 import {
   actOnSocAlert,
   createRecord,
@@ -208,17 +217,14 @@ const demo: WorkRecord[] = [
   },
 ];
 
-const PERSONA_ROLES = [
-  'IS Security Director',
-  'SOC Analyst',
-  'Change Manager',
-  'Risk Officer',
-  'IT Operations',
-  'Auditor',
-  'End User',
-] as const;
-
-type PersonaRole = (typeof PERSONA_ROLES)[number];
+function getDefaultViewForRole(role: string): string {
+  if (role === 'IS Security Officer' || role === 'Incident Responder') return 'SOC';
+  if (role === 'Change Manager' || role === 'CAB Member') return 'CHANGE_DASH';
+  if (role === 'Risk Owner') return 'RISK_DASH';
+  if (role === 'Internal Auditor') return 'COMPLIANCE';
+  if (role === 'Executive') return 'EXECUTIVE';
+  return 'HOME';
+}
 
 const nav = [
   {
@@ -295,8 +301,10 @@ function badge(status: string) {
 }
 
 export default function App() {
+  const [authLoading, setAuthLoading] = useState(true);
+  const [bootstrapRequired, setBootstrapRequired] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [active, setActive] = useState('HOME');
-  const [activePersona, setActivePersona] = useState<PersonaRole>('IS Security Director');
   const [viewRole, setViewRole] = useState<'ADMIN' | 'USER'>('ADMIN');
   const [records, setRecords] = useState<WorkRecord[]>(demo);
   const [dashData, setDashData] = useState<DashboardCategoriesData | null>(null);
@@ -317,6 +325,8 @@ export default function App() {
     description: '',
   });
 
+  const isReadOnlyUser = authUser ? READ_ONLY_ROLES.has(authUser.role) : false;
+  const activePersona = authUser?.role || 'Authenticated User';
   const current = modules.find((m) => m.key === active);
   const currentCategory = dashboardCategories.find((c) => c.key === active);
   const isDashboardView = viewRole === 'ADMIN' ? DASH_KEYS.has(active) : active === 'HOME';
@@ -333,7 +343,30 @@ export default function App() {
     [records, current, search]
   );
 
+  useEffect(() => {
+    let live = true;
+    getAuthStatus()
+      .then((st) => {
+        if (!live) return;
+        setBootstrapRequired(st.bootstrapRequired);
+        if (st.authenticated && st.user) {
+          setAuthUser(st.user);
+          setViewRole(st.user.role === 'Change Requester' ? 'USER' : 'ADMIN');
+        }
+      })
+      .catch(() => {
+        if (live) setError('Unable to reach BITSCOM authentication service.');
+      })
+      .finally(() => {
+        if (live) setAuthLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   const loadWorkspaceData = useCallback(async () => {
+    if (!authUser) return;
     try {
       const [p, d, ent] = await Promise.all([
         getRecords(current?.key, search),
@@ -344,12 +377,18 @@ export default function App() {
       setDashData(d);
       setEnterpriseData(ent);
       setError('');
-    } catch {
-      setError('Backend is not connected. Showing sample records; start the server to load live data.');
+    } catch (err: any) {
+      if (String(err?.message || '').includes('401')) {
+        clearSessionToken();
+        setAuthUser(null);
+      } else {
+        setError('Unable to load live BITSCOM operational data.');
+      }
     }
-  }, [current?.key, search]);
+  }, [authUser, current?.key, search]);
 
   useEffect(() => {
+    if (!authUser) return;
     let live = true;
     Promise.all([
       getRecords(current?.key, search),
@@ -364,15 +403,20 @@ export default function App() {
           setError('');
         }
       })
-      .catch(() => {
+      .catch((err: any) => {
         if (live) {
-          setError('Backend is not connected. Showing sample records; start the server to load live data.');
+          if (String(err?.message || '').includes('401')) {
+            clearSessionToken();
+            setAuthUser(null);
+          } else {
+            setError('Unable to load live BITSCOM operational data.');
+          }
         }
       });
     return () => {
       live = false;
     };
-  }, [active, current?.key]);
+  }, [authUser, active, current?.key]);
 
   const create = async () => {
     if (!form.title.trim()) return;
@@ -473,23 +517,21 @@ export default function App() {
     }
   };
 
-  const handleSelectPersona = (persona: PersonaRole) => {
-    setActivePersona(persona);
-    if (persona === 'End User') {
-      setViewRole('USER');
-      setActive('HOME');
-      return;
-    }
-    setViewRole('ADMIN');
-    if (persona === 'SOC Analyst') setActive('SOC');
-    else if (persona === 'Change Manager') setActive('CHANGE_DASH');
-    else if (persona === 'Risk Officer') setActive('RISK_DASH');
-    else if (persona === 'IT Operations') setActive('INCIDENT');
-    else if (persona === 'Auditor') setActive('COMPLIANCE');
-    else setActive('HOME');
+  const handleLogout = async () => {
+    await logoutSession();
+    setAuthUser(null);
+    setEnterpriseData(null);
+    setDashData(null);
+    setActive('HOME');
+    const st = await getAuthStatus().catch(() => null);
+    if (st) setBootstrapRequired(st.bootstrapRequired);
   };
 
   const openCreateFor = (type: RecordType) => {
+    if (isReadOnlyUser) {
+      setError(`Role '${activePersona}' has read-only governance access.`);
+      return;
+    }
     setForm((prev) => ({ ...prev, type }));
     setModal(true);
   };
@@ -539,6 +581,47 @@ export default function App() {
     dashData?.change.cabPendingCount ??
     records.filter((r) => r.status.includes('PENDING')).length;
 
+  if (authLoading) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <div className="auth-brand">
+            <div className="brand-mark">
+              <Shield size={22} />
+            </div>
+            <div>
+              <strong>BITSCOM</strong>
+              <small>VERIFYING SECURITY SESSION</small>
+            </div>
+          </div>
+          <p className="cat-meta-text" style={{ marginTop: 16 }}>
+            Checking built-in RBAC session &amp; database readiness...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <AuthScreen
+        bootstrapRequired={bootstrapRequired}
+        onAuthenticated={(u) => {
+          setAuthUser(u);
+          setBootstrapRequired(false);
+          setViewRole(u.role === 'Change Requester' ? 'USER' : 'ADMIN');
+          setActive(getDefaultViewForRole(u.role));
+        }}
+      />
+    );
+  }
+
+  const initials = (authUser.displayName || authUser.email || 'US')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('') || 'US';
+
   return (
     <div className="shell">
       <aside className={`sidebar ${mobile ? 'show' : ''}`}>
@@ -586,20 +669,27 @@ export default function App() {
         <div className="sidebar-bottom">
           <div className="secure-note">
             <LockKeyhole size={15} />
-            <span>Secure internal workspace</span>
+            <span>{authUser.mfaEnabled ? 'MFA Verified Session' : 'Session Authenticated'}</span>
             <i />
           </div>
-          <button className="nav-item" onClick={() => setActive('INTEGRATIONS')}>
+          <button className="nav-item" onClick={() => setActive('IDENTITY')}>
             <Settings size={18} />
-            <span>Settings</span>
+            <span>Identity &amp; MFA</span>
           </button>
           <div className="profile">
-            <div className="avatar">IS</div>
+            <div className="avatar">{initials}</div>
             <div className="profile-info">
-              <b>{activePersona}</b>
-              <small>{viewRole === 'ADMIN' ? 'BESPM Enterprise Role' : 'Business / IT User'}</small>
+              <b>{authUser.displayName}</b>
+              <small>{authUser.role}</small>
             </div>
-            <ChevronDown size={16} />
+            <button
+              className="icon-btn"
+              onClick={handleLogout}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={15} />
+            </button>
           </div>
         </div>
       </aside>
@@ -613,20 +703,12 @@ export default function App() {
             BITSCOM <span>/</span> <b>{title}</b>
           </div>
           <div className="top-actions">
-            <select
-              className="role-select"
-              aria-label="Workspace role persona"
-              value={activePersona}
-              onChange={(e) => handleSelectPersona(e.target.value as PersonaRole)}
-            >
-              {PERSONA_ROLES.map((role) => (
-                <option key={role} value={role}>
-                  {role}
-                </option>
-              ))}
-            </select>
+            <div className="session-badge" title={`Authenticated as ${authUser.email}`}>
+              <strong>{authUser.role}</strong>
+              <span>{authUser.mfaEnabled ? 'TOTP MFA' : 'Enroll MFA'}</span>
+            </div>
             <div className="environment">
-              <i /> {viewRole === 'ADMIN' ? 'Production live' : 'User workspace'}
+              <i /> {isReadOnlyUser ? 'Read-only Auditor' : viewRole === 'ADMIN' ? 'Production live' : 'User workspace'}
             </div>
             <button
               className="icon-btn notification"
@@ -636,7 +718,14 @@ export default function App() {
               <Bell size={18} />
               {notifications.length > 0 && <span>{notifications.length}</span>}
             </button>
-            <div className="top-avatar">IS</div>
+            <button
+              className="icon-btn"
+              onClick={handleLogout}
+              title={`Sign out (${authUser.email})`}
+              aria-label="Sign out of session"
+            >
+              <LogOut size={16} />
+            </button>
           </div>
         </header>
 
@@ -661,9 +750,11 @@ export default function App() {
               >
                 <Activity size={16} /> Live overview
               </button>
-              <button className="btn-primary" onClick={() => setModal(true)}>
-                <Plus size={17} /> {viewRole === 'ADMIN' ? 'Create record' : 'Submit request'}
-              </button>
+              {!isReadOnlyUser && (
+                <button className="btn-primary" onClick={() => setModal(true)}>
+                  <Plus size={17} /> {viewRole === 'ADMIN' ? 'Create record' : 'Submit request'}
+                </button>
+              )}
             </div>
           </div>
 
@@ -790,7 +881,12 @@ export default function App() {
               busyId={busyId}
             />
           ) : active === 'IDENTITY' && enterpriseData ? (
-            <IdentitySodView data={enterpriseData} />
+            <IdentitySodView
+              data={enterpriseData}
+              authUser={authUser}
+              onUserUpdated={(updated) => setAuthUser(updated)}
+              onReload={loadWorkspaceData}
+            />
           ) : active === 'APPROVALS' && enterpriseData ? (
             <MyApprovalsView
               data={enterpriseData}
@@ -813,6 +909,7 @@ export default function App() {
               mode={active === 'CALENDAR' ? 'CALENDAR' : 'CHANGE'}
               onReload={loadWorkspaceData}
               onAdvanceWorkflow={handleAdvanceWorkflow}
+              onNavigate={setActive}
               busyId={busyId}
             />
           ) : active === 'ASSET' && enterpriseData ? (
@@ -927,6 +1024,7 @@ export default function App() {
               onUpdateStatus={handleUpdateIncidentStatus}
               onAdvanceWorkflow={(id, step) => handleAdvanceWorkflow('RECORD', id, step)}
               onCreateNew={() => openCreateFor('PATCH')}
+              onNavigate={setActive}
               busyId={busyId}
             />
           ) : active === 'TICKET' ? (
@@ -935,6 +1033,7 @@ export default function App() {
               onUpdateStatus={handleUpdateIncidentStatus}
               onAdvanceWorkflow={(id, step) => handleAdvanceWorkflow('RECORD', id, step)}
               onCreateNew={() => openCreateFor('TICKET')}
+              onNavigate={setActive}
               busyId={busyId}
             />
           ) : active === 'DEPLOYMENT' ? (
@@ -1226,6 +1325,9 @@ function UserDashboard({ records, setActive, onCreate }: any) {
         <Insight
           label="Service updates"
           value="—"
+          trendPct={0}
+          higherIsBetter={true}
+          trendPeriod="stable"
           detail="No live service feed connected"
           icon={Activity}
           tone="purple"

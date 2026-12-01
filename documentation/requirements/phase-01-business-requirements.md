@@ -15,7 +15,7 @@ BITSCOM governs technology and information-security work affecting CBS, digital 
 
 ## Non-functional requirements
 - On-premises deployment; no Docker dependency.
-- Authentication through Keycloak with bank directory federation.
+- Authentication through built-in BITSCOM RBAC & MFA signed session engine.
 - Authorization enforced by backend, not only frontend visibility.
 - Every privileged action attributable to an individual identity.
 - UTC timestamps stored consistently; local timezone used for display and scheduling.

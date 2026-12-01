@@ -70,7 +70,7 @@ A stage cannot be approved before the previous stage. Duplicate decisions for a 
 ```
 
 ## Production acceptance requirements still to complete
-- Enforce Keycloak role/group authorization for each approval stage on the server.
+- Enforce RBAC role authorization for each approval stage on the server.
 - Resolve actor identity exclusively from the validated JWT; do not trust caller-supplied actor headers.
 - Implement CAB quorum/majority rules and configurable approval routing by change class.
 - Add attachment upload with malware scanning, content-type validation, SHA-256 and protected storage.

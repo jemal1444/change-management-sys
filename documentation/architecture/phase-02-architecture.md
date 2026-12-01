@@ -4,7 +4,7 @@
 - React + TypeScript web client.
 - Spring Boot modular monolith with domain packages and versioned REST APIs.
 - PostgreSQL as transactional system of record; Flyway for controlled schema evolution.
-- Keycloak as OIDC identity provider; federate to bank Active Directory/LDAP.
+- Built-in BITSCOM RBAC & MFA signed session engine.
 - Nginx reverse proxy and TLS termination.
 - Native Linux systemd services; separate dev, test, UAT and production environments.
 - Optional message broker for asynchronous integrations and notification delivery.

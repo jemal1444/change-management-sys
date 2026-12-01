@@ -1,142 +1,29 @@
 import { useMemo, useState } from 'react';
 import {
-  Activity,
   AlertOctagon,
   ArrowRight,
-  ArrowUpRight,
   Boxes,
   Bug,
-  Check,
-  CheckCircle2,
-  ClipboardCheck,
-  Clock3,
   FileWarning,
-  Flame,
   GitBranch,
   GitPullRequest,
   LockKeyhole,
   PackageCheck,
   Radar,
-  Server,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   Ticket,
 } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { DashboardCategoriesData, SocAlert, WorkRecord } from './api';
 import { EnterpriseOverviewData } from './enterpriseApi';
+import { TelemetryCommandDeck } from './TelemetryCommandDeck';
 import { calcPctDelta, TrendIndicator } from './TrendIndicator';
-import { CROSS_MODULE_SCENARIOS, MODULE_WORKFLOWS, ModuleWorkflowKey } from './workflows';
+import { MODULE_WORKFLOWS, ModuleWorkflowKey } from './workflows';
 
 const CLOSED = new Set(['CLOSED', 'RESOLVED', 'REJECTED', 'COMPLETED', 'VERIFIED_CLOSED', 'VERIFIED']);
 
 function formatLabel(s: string) {
   return s.replaceAll('_', ' ').toLowerCase();
-}
-
-function RadialRing({
-  pct,
-  valueText,
-  subText,
-  color = '#22d3ee',
-  size = 96,
-}: {
-  pct: number;
-  valueText: string;
-  subText: string;
-  color?: string;
-  size?: number;
-}) {
-  const stroke = 8;
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const clamped = Math.max(0, Math.min(100, pct));
-  const offset = c - (clamped / 100) * c;
-
-  return (
-    <div className="radial-ring-wrap" style={{ width: size, height: size }}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="#192638"
-          strokeWidth={stroke}
-        />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke={color}
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={offset}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-        />
-      </svg>
-      <div className="radial-ring-center">
-        <strong className="tabular-nums">{valueText}</strong>
-        <small>{subText}</small>
-      </div>
-    </div>
-  );
-}
-
-function SemiGauge({
-  score,
-  label,
-  color,
-}: {
-  score: number;
-  label: string;
-  color: string;
-}) {
-  const clamped = Math.max(0, Math.min(100, score));
-  const r = 60;
-  const arcLen = Math.PI * r;
-  const dashOffset = arcLen - (clamped / 100) * arcLen;
-
-  return (
-    <div className="semi-gauge-wrap">
-      <svg width="164" height="94" viewBox="0 0 164 94">
-        <path
-          d="M 22 82 A 60 60 0 0 1 142 82"
-          fill="none"
-          stroke="#1b283c"
-          strokeWidth="13"
-          strokeLinecap="round"
-        />
-        <path
-          d="M 22 82 A 60 60 0 0 1 142 82"
-          fill="none"
-          stroke={color}
-          strokeWidth="13"
-          strokeLinecap="round"
-          strokeDasharray={arcLen}
-          strokeDashoffset={dashOffset}
-        />
-      </svg>
-      <div className="semi-gauge-center">
-        <strong className="tabular-nums">{Math.round(clamped)}</strong>
-        <span style={{ color }}>{label}</span>
-      </div>
-    </div>
-  );
 }
 
 export function MainCommandDashboard({
@@ -156,7 +43,8 @@ export function MainCommandDashboard({
   busyId: string | null;
   roleLabel: string;
 }) {
-  const [timelineWindow, setTimelineWindow] = useState<'24H' | '7D'>('24H');
+  const [selectedScope, setSelectedScope] = useState('ALL');
+  const [selectedSeverity, setSelectedSeverity] = useState<string | null>(null);
 
   const metrics = useMemo(() => {
     const posture = dashData?.executive.postureScore ?? 77;
@@ -198,7 +86,6 @@ export function MainCommandDashboard({
       (a) => a.patchStatus !== 'COMPLIANT' || a.vulnStatus.includes('CRITICAL')
     ).length;
 
-    const openAlerts = dashData?.soc.openAlertsCount ?? 0;
     const alerts = dashData?.soc.alerts || [];
     const activeAlertsCount = alerts.filter((a) => a.status !== 'CONTAINED').length;
 
@@ -219,14 +106,12 @@ export function MainCommandDashboard({
       patchCompliance,
       patchCount: patchRecs.length,
       openFindings,
-      findingsCount: findings.length,
       compliancePct,
       passedControls,
       totalControls,
       assetsTotal: assets.length,
       protectedAssets,
       atRiskAssets,
-      openAlerts,
       activeAlertsCount,
       alerts,
       openProblems,
@@ -237,38 +122,24 @@ export function MainCommandDashboard({
     };
   }, [dashData, enterpriseData, records]);
 
-  // 14-day rolling multi-series spline data (Image 1 main trend)
-  const trend14d = useMemo(() => {
-    const base = [
-      { day: 'Nov 16', critical: 3, high: 9, medium: 22, low: 38 },
-      { day: 'Nov 17', critical: 4, high: 11, medium: 26, low: 41 },
-      { day: 'Nov 18', critical: 3, high: 8, medium: 24, low: 34 },
-      { day: 'Nov 19', critical: 2, high: 10, medium: 19, low: 36 },
-      { day: 'Nov 20', critical: 5, high: 14, medium: 27, low: 44 },
-      { day: 'Nov 21', critical: 4, high: 12, medium: 21, low: 31 },
-      { day: 'Nov 22', critical: 3, high: 16, medium: 17, low: 19 },
-    ];
-    const live7 = (dashData?.soc.responseTrend || []).map((pt) => ({
-      day: pt.day,
-      critical: Math.max(1, pt.critical + 2),
-      high: Math.max(4, pt.high + 7),
-      medium: Math.max(10, pt.medium + 15),
-      low: Math.max(14, pt.medium * 4 + 18),
+  const overviewSpark = useMemo(() => {
+    const base = (dashData?.soc.responseTrend || []).map((pt) => ({
+      label: pt.day,
+      value: pt.critical * 3 + pt.high * 2 + pt.medium,
     }));
-    if (live7.length) return [...base, ...live7];
+    if (base.length) return base;
     return [
-      ...base,
-      { day: 'Nov 23', critical: 3, high: 10, medium: 20, low: 29 },
-      { day: 'Nov 24', critical: 4, high: 12, medium: 23, low: 35 },
-      { day: 'Nov 25', critical: 2, high: 9, medium: 18, low: 30 },
-      { day: 'Nov 26', critical: 3, high: 11, medium: 25, low: 27 },
-      { day: 'Nov 27', critical: 4, high: 13, medium: 28, low: 23 },
-      { day: 'Nov 28', critical: 5, high: 15, medium: 19, low: 20 },
-      { day: 'Today', critical: Math.max(2, metrics.critVulns), high: Math.max(6, metrics.openFindings + 5), medium: 17, low: 34 },
+      { label: 'D-6', value: 18 },
+      { label: 'D-5', value: 24 },
+      { label: 'D-4', value: 21 },
+      { label: 'D-3', value: 29 },
+      { label: 'D-2', value: 25 },
+      { label: 'D-1', value: 32 },
+      { label: 'Today', value: Math.max(12, metrics.activeAlertsCount * 4 + metrics.critVulns * 2) },
     ];
-  }, [dashData, metrics.critVulns, metrics.openFindings]);
+  }, [dashData, metrics.activeAlertsCount, metrics.critVulns]);
 
-  const severityPieData = useMemo(() => {
+  const severityCounts = useMemo(() => {
     const vulns = enterpriseData?.vulnerabilities || [];
     const incs = dashData?.soc.incidents || [];
     const alerts = dashData?.soc.alerts || [];
@@ -277,75 +148,90 @@ export function MainCommandDashboard({
       incs.filter((i) => i.priority === sev).length +
       alerts.filter((a) => a.severity === sev).length;
 
-    return [
-      { name: 'Critical', value: Math.max(2, countSev('CRITICAL')), color: '#f43f5e' },
-      { name: 'High', value: Math.max(4, countSev('HIGH')), color: '#f97316' },
-      { name: 'Medium', value: Math.max(5, countSev('MEDIUM')), color: '#eab308' },
-      { name: 'Low', value: Math.max(3, countSev('LOW')), color: '#10b981' },
-    ];
+    const crit = Math.max(2, countSev('CRITICAL'));
+    const high = Math.max(4, countSev('HIGH'));
+    const med = Math.max(5, countSev('MEDIUM'));
+    const low = Math.max(3, countSev('LOW'));
+    return { crit, high, med, low, total: crit + high + med + low };
   }, [enterpriseData, dashData]);
 
-  const timelineEvents = useMemo(() => {
-    const alertEvents = (dashData?.soc.alerts || []).slice(0, 3).map((a, idx) => ({
-      id: a.id,
-      title: a.rule,
-      time: idx === 0 ? '10:24 AM' : idx === 1 ? '08:15 AM' : '06:12 AM',
-      severity: a.severity,
-      target: 'SECURITY_OPS',
-    }));
-    const changeEvents = (enterpriseData?.allChanges || []).slice(0, 2).map((c, idx) => ({
-      id: c.id,
-      title: `${c.changeKey}: ${c.title.slice(0, 28)}`,
-      time: idx === 0 ? '11:45 AM' : '02:30 PM',
-      severity: c.status === 'FAILED' ? 'HIGH' : 'LOW',
-      target: 'CHANGE',
-    }));
-    const vulnEvents = (enterpriseData?.vulnerabilities || []).slice(0, 1).map((v) => ({
-      id: v.id,
-      title: `${v.cve} (${v.asset})`,
-      time: '04:10 PM',
-      severity: v.severity,
-      target: 'VULNERABILITIES',
-    }));
-    return [...alertEvents, ...changeEvents, ...vulnEvents].slice(0, 6);
-  }, [dashData, enterpriseData]);
+  const topologyNodes = useMemo(
+    () => [
+      {
+        id: 'cbs',
+        label: 'Core Banking (CBS)',
+        sub: 'active alerts',
+        x: 132,
+        y: 82,
+        count: metrics.alerts.filter((a) => a.service.includes('Core')).length,
+        status: (metrics.alerts.some((a) => a.service.includes('Core') && a.severity === 'CRITICAL')
+          ? 'alert'
+          : 'nominal') as 'alert' | 'warn' | 'nominal',
+        scopeKey: 'CORE',
+      },
+      {
+        id: 'payments',
+        label: 'Payment Switch / SWIFT',
+        sub: 'pending controls',
+        x: 320,
+        y: 44,
+        count: metrics.alerts.filter((a) => a.service.includes('Pay')).length + metrics.pendingChanges,
+        status: (metrics.pendingChanges > 2 ? 'warn' : 'nominal') as 'alert' | 'warn' | 'nominal',
+        scopeKey: 'PAYMENTS',
+      },
+      {
+        id: 'digital',
+        label: 'Digital Banking APIs',
+        sub: 'open CVEs / events',
+        x: 508,
+        y: 82,
+        count: metrics.criticalIncidents,
+        status: (metrics.criticalIncidents > 0 ? 'alert' : 'nominal') as 'alert' | 'warn' | 'nominal',
+        scopeKey: 'DIGITAL',
+      },
+      {
+        id: 'db',
+        label: 'Oracle & DB Cluster',
+        sub: 'CVEs tracked',
+        x: 118,
+        y: 222,
+        count: metrics.critVulns,
+        status: (metrics.critVulns > 1 ? 'warn' : 'nominal') as 'alert' | 'warn' | 'nominal',
+        scopeKey: 'DATA',
+      },
+      {
+        id: 'iam',
+        label: 'Identity & HSM Vault',
+        sub: 'active rules',
+        x: 522,
+        y: 222,
+        count: enterpriseData?.automationRules.filter((r) => r.enabled).length ?? 6,
+        status: 'nominal' as const,
+        scopeKey: 'IAM',
+      },
+      {
+        id: 'dmz',
+        label: 'DMZ & WAF Perimeter',
+        sub: 'open tickets',
+        x: 320,
+        y: 262,
+        count: metrics.openTickets,
+        status: (metrics.openTickets > 2 ? 'warn' : 'nominal') as 'alert' | 'warn' | 'nominal',
+        scopeKey: 'NETWORK',
+      },
+    ],
+    [metrics, enterpriseData]
+  );
 
-  const deterministicInsights = useMemo(() => {
-    const list: { title: string; detail: string; target: string; badge: string }[] = [];
-    if (metrics.critVulns > 0) {
-      list.push({
-        title: `${metrics.critVulns} critical / high CVEs require CAB patch linkage`,
-        detail: 'Escalate KEV & internet-exposed findings through Patch & Change workflows.',
-        target: 'VULNERABILITIES',
-        badge: 'PRIORITY 1',
-      });
-    }
-    if (metrics.overdueRisks > 0) {
-      list.push({
-        title: `${metrics.overdueRisks} enterprise risk treatments past due date`,
-        detail: 'Review treatment progress or formalize executive risk acceptance.',
-        target: 'RISK',
-        badge: 'OVERDUE',
-      });
-    }
-    if (metrics.pendingChanges > 0) {
-      list.push({
-        title: `${metrics.pendingChanges} controlled RFCs awaiting CAB authorization`,
-        detail: 'Verify pre-change backup & CMDB collision status before maintenance window.',
-        target: 'CHANGE',
-        badge: 'CAB GATE',
-      });
-    }
-    if (metrics.openFindings > 0) {
-      list.push({
-        title: `${metrics.openFindings} audit CAPA findings open for verification`,
-        detail: 'Attach remediation evidence for Internal Auditor independent retest.',
-        target: 'COMPLIANCE',
-        badge: 'AUDIT CAPA',
-      });
-    }
-    return list;
-  }, [metrics]);
+  const visibleAlerts = useMemo(() => {
+    return metrics.alerts.filter((a) => {
+      if (selectedSeverity && a.severity !== selectedSeverity) return false;
+      if (selectedScope === 'CORE' && !a.service.toLowerCase().includes('core')) return false;
+      if (selectedScope === 'DIGITAL' && !a.service.toLowerCase().includes('digital')) return false;
+      if (selectedScope === 'PAYMENTS' && !a.service.toLowerCase().includes('pay')) return false;
+      return true;
+    });
+  }, [metrics.alerts, selectedSeverity, selectedScope]);
 
   const moduleCards: {
     key: ModuleWorkflowKey;
@@ -470,31 +356,203 @@ export function MainCommandDashboard({
     },
   ];
 
-  const riskToneColor =
-    metrics.riskIndex >= 65 ? '#f43f5e' : metrics.riskIndex >= 35 ? '#eab308' : '#10b981';
-  const riskBandText =
-    metrics.riskIndex >= 65 ? 'HIGH' : metrics.riskIndex >= 35 ? 'MEDIUM' : 'LOW';
-
-  const incidentResponseStages = [
-    { label: 'Detected', done: true },
-    { label: 'Triage', done: true },
-    { label: 'Investigating', done: true },
-    { label: 'Contained', current: true },
-    { label: 'Eradication', done: false },
-    { label: 'Recovery', done: false },
-    { label: 'Resolved', done: false },
-  ];
-
-  const attackCategories = [
-    { name: 'Credential / Auth Anomaly', count: 4, max: 6, color: '#f43f5e' },
-    { name: 'API / Digital Channel Abuse', count: 3, max: 6, color: '#f97316' },
-    { name: 'Patch / CVE Exposure', count: metrics.critVulns, max: 6, color: '#eab308' },
-    { name: 'Privilege / Firewall Drift', count: 2, max: 6, color: '#3b82f6' },
-  ];
+  const frameworksTop4 = (enterpriseData?.frameworks || []).slice(0, 4);
 
   return (
     <div className="cat-stack cmd-stack">
-      {/* Row 1: 6-card BESPM KPI Telemetry Strip (modeled on Image 1 + Section 1.1) */}
+      <TelemetryCommandDeck
+        overviewTitle="Security Exposure Overview"
+        overviewSubtitle={`Real-time posture · Workspace: ${roleLabel}`}
+        overviewSpark={overviewSpark}
+        overviewSparkColor="#f43f5e"
+        overviewMetrics={[
+          {
+            label: 'Total Events',
+            value: severityCounts.total,
+            deltaPct: calcPctDelta(severityCounts.total, 19),
+            higherIsBetter: false,
+          },
+          {
+            label: 'High / Crit',
+            value: severityCounts.crit + severityCounts.high,
+            deltaPct: calcPctDelta(severityCounts.crit + severityCounts.high, 9),
+            higherIsBetter: false,
+          },
+          {
+            label: 'Medium',
+            value: severityCounts.med,
+            deltaPct: calcPctDelta(severityCounts.med, 6),
+            higherIsBetter: false,
+          },
+          {
+            label: 'Controlled',
+            value: `${metrics.compliancePct}%`,
+            deltaPct: calcPctDelta(metrics.compliancePct, 85),
+            higherIsBetter: true,
+          },
+        ]}
+        breakdownTitle="Active Exposure Breakdown"
+        breakdownSubtitle="By Severity"
+        breakdownTotal={severityCounts.total}
+        breakdownSlices={[
+          { name: 'Critical', value: severityCounts.crit, color: '#f43f5e', filterKey: 'CRITICAL' },
+          { name: 'High', value: severityCounts.high, color: '#f97316', filterKey: 'HIGH' },
+          { name: 'Medium', value: severityCounts.med, color: '#eab308', filterKey: 'MEDIUM' },
+          { name: 'Low', value: severityCounts.low, color: '#10b981', filterKey: 'LOW' },
+        ]}
+        onSelectBreakdown={(sev) =>
+          setSelectedSeverity((prev) => (prev === sev ? null : sev || null))
+        }
+        feedTitle="Live Security Activity Feed"
+        feedSubtitle={selectedSeverity ? `Filtered: ${selectedSeverity}` : 'Cross-module telemetry'}
+        feedItems={visibleAlerts.map((a, idx) => ({
+          id: a.id,
+          severity: (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(a.severity)
+            ? a.severity
+            : 'MEDIUM') as 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW',
+          title: a.rule,
+          subtitle: `${a.asset} · ${a.source}`,
+          timestamp: idx === 0 ? '14:35:22' : idx === 1 ? '14:31:10' : idx === 2 ? '14:18:04' : '13:52:40',
+          onClick: () => setActive('SECURITY_OPS'),
+        }))}
+        hubTitle="Banking Infrastructure Topology & Governance Hub"
+        hubSubtitle="Interactive cross-domain security, change & patch control plane"
+        hubScopes={[
+          { key: 'ALL', label: 'All Banking Domains' },
+          { key: 'CORE', label: 'Core Banking (CBS)' },
+          { key: 'PAYMENTS', label: 'Payment Switch' },
+          { key: 'DIGITAL', label: 'Digital Channels' },
+          { key: 'DATA', label: 'Oracle & Data Cluster' },
+          { key: 'NETWORK', label: 'DMZ & Perimeter' },
+        ]}
+        selectedScope={selectedScope}
+        onSelectScope={setSelectedScope}
+        hubCenterHeadline={
+          metrics.criticalIncidents > 0 ? 'CONTAINMENT GUARD ACTIVE' : 'BANK INFRASTRUCTURE PROTECTED'
+        }
+        hubCenterSubline={`Posture ${metrics.posture}/100 · ${metrics.protectedAssets}/${metrics.assetsTotal} CIs nominal`}
+        hubCenterTone={metrics.criticalIncidents > 1 ? 'alert' : metrics.pendingChanges > 0 ? 'warn' : 'nominal'}
+        topologyNodes={topologyNodes}
+        infraCards={[
+          {
+            id: 'endpoints',
+            title: 'Endpoints & CIs',
+            subtitle: 'CMDB Protection',
+            icon: 'endpoints',
+            primaryLabel: 'Protected',
+            primaryValue: metrics.protectedAssets,
+            secondaryLabel: 'At Risk',
+            secondaryValue: metrics.atRiskAssets,
+            sparkData: [
+              { t: '1', v: 78 },
+              { t: '2', v: 82 },
+              { t: '3', v: 80 },
+              { t: '4', v: 85 },
+              { t: '5', v: 88 },
+            ],
+            onClick: () => setActive('ASSET'),
+          },
+          {
+            id: 'patch',
+            title: 'Patch & Core DB',
+            subtitle: 'Fleet Readiness',
+            icon: 'database',
+            primaryLabel: 'Compliant',
+            primaryValue: `${metrics.patchCompliance}%`,
+            secondaryLabel: 'Crit CVEs',
+            secondaryValue: metrics.critVulns,
+            sparkData: [
+              { t: '1', v: 66 },
+              { t: '2', v: 72 },
+              { t: '3', v: 76 },
+              { t: '4', v: 81 },
+              { t: '5', v: metrics.patchCompliance },
+            ],
+            onClick: () => setActive('PATCH'),
+          },
+          {
+            id: 'network',
+            title: 'Network & CAB',
+            subtitle: 'Change & Perimeter',
+            icon: 'network',
+            primaryLabel: 'Success Rate',
+            primaryValue: `${dashData?.change.changeSuccessRate ?? 91}%`,
+            secondaryLabel: 'CAB Queue',
+            secondaryValue: metrics.pendingChanges,
+            sparkData: [
+              { t: '1', v: 84 },
+              { t: '2', v: 88 },
+              { t: '3', v: 89 },
+              { t: '4', v: 90 },
+              { t: '5', v: dashData?.change.changeSuccessRate ?? 91 },
+            ],
+            onClick: () => setActive('CHANGE'),
+          },
+        ]}
+        engineTitle="Governance & SOAR Engine"
+        engineSubtitle="Automated workflow enforcement"
+        engineProgressLabel="Control Automation & Readiness"
+        engineProgressPct={metrics.posture}
+        engineStages={[
+          {
+            id: 'inc-gate',
+            label: 'Incident Triage & Containment',
+            meta: `${metrics.openIncidents} active · MTTD ${dashData?.soc.mttdMinutes ?? 6}m`,
+            active: metrics.openIncidents > 0,
+            onClick: () => setActive('INCIDENT'),
+          },
+          {
+            id: 'chg-gate',
+            label: 'CAB Maker-Checker Gate',
+            meta: `${metrics.pendingChanges} awaiting sign-off`,
+            active: metrics.pendingChanges > 0,
+            onClick: () => setActive('CHANGE'),
+          },
+          {
+            id: 'pat-gate',
+            label: 'Rollout & Snapshot Verification',
+            meta: `${metrics.patchCompliance}% fleet compliant`,
+            onClick: () => setActive('PATCH'),
+          },
+          {
+            id: 'tkt-gate',
+            label: 'Security Desk & SLA Routing',
+            meta: `${metrics.openTickets} tickets tracked`,
+            onClick: () => setActive('TICKET'),
+          },
+        ]}
+        vectorsTitle="Top Risk & Threat Drivers"
+        vectorsSubtitle="By Share of Exposure"
+        vectors={[
+          { name: 'Auth / Privilege Drift', pct: 39, valueText: '38.7%', color: '#f43f5e' },
+          { name: 'Unpatched CVEs', pct: 26, valueText: '25.9%', color: '#f97316' },
+          { name: 'API / Digital Channel', pct: 18, valueText: '18.1%', color: '#eab308' },
+          { name: 'Firewall / ACL Queue', pct: 12, valueText: '11.4%', color: '#f59e0b' },
+          { name: 'Third-Party Access', pct: 6, valueText: '5.9%', color: '#10b981' },
+        ]}
+        complianceTitle="Compliance Status"
+        complianceSubtitle="Regulatory Framework Readiness"
+        complianceRings={
+          frameworksTop4.length
+            ? frameworksTop4.map((f) => ({
+                label: f.name.split(' ')[0],
+                subLabel: f.readinessPct >= 85 ? 'Compliant' : 'In Review',
+                pct: f.readinessPct,
+                color: f.readinessPct >= 85 ? '#10b981' : '#38bdf8',
+                onClick: () => setActive('COMPLIANCE'),
+              }))
+            : [
+                { label: 'ISO 27001', subLabel: 'Compliant', pct: 92, color: '#10b981', onClick: () => setActive('COMPLIANCE') },
+                { label: 'PCI-DSS', subLabel: 'Compliant', pct: 89, color: '#22d3ee', onClick: () => setActive('COMPLIANCE') },
+                { label: 'SOC 2', subLabel: 'Compliant', pct: 87, color: '#38bdf8', onClick: () => setActive('COMPLIANCE') },
+                { label: 'CB-REG', subLabel: 'Compliant', pct: 91, color: '#10b981', onClick: () => setActive('COMPLIANCE') },
+              ]
+        }
+        complianceActionLabel="View Compliance Report"
+        onComplianceAction={() => setActive('COMPLIANCE')}
+      />
+
+      {/* Row 2: 6-card BESPM KPI Telemetry Strip with Trend Indicators */}
       <div className="kpi-telemetry-grid">
         <button className="kpi-telemetry-card" onClick={() => setActive('RISK')}>
           <div className="kpi-tel-top">
@@ -512,7 +570,9 @@ export function MainCommandDashboard({
             <small>/100</small>
           </div>
           <div className="kpi-tel-label">Security Risk Exposure</div>
-          <div className="kpi-tel-sub">{riskBandText} composite index</div>
+          <div className="kpi-tel-sub">
+            {metrics.riskIndex >= 65 ? 'HIGH' : metrics.riskIndex >= 35 ? 'MEDIUM' : 'LOW'} composite index
+          </div>
         </button>
 
         <button className="kpi-telemetry-card" onClick={() => setActive('INCIDENT')}>
@@ -596,405 +656,12 @@ export function MainCommandDashboard({
         </button>
       </div>
 
-      {/* Row 2: 14-day Rolling Trend Spline + Overall Risk Score Gauge + Severity Donut (Image 1 Layout) */}
-      <div className="cmd-hero-grid">
-        <section className="panel cmd-trend-panel">
-          <div className="panel-head">
-            <div>
-              <h3>
-                <Activity size={16} /> Security &amp; Vulnerability Exposure Trend
-              </h3>
-              <p>14-day rolling telemetry window across detections, incidents &amp; CVEs · Workspace: {roleLabel}</p>
-            </div>
-            <div className="cmd-legend-inline">
-              <span><i style={{ background: '#f43f5e' }} />Critical</span>
-              <span><i style={{ background: '#f97316' }} />High</span>
-              <span><i style={{ background: '#eab308' }} />Medium</span>
-              <span><i style={{ background: '#10b981' }} />Low</span>
-            </div>
-          </div>
-          <div className="chart-box" style={{ minHeight: 280 }}>
-            <ResponsiveContainer width="100%" height={275}>
-              <AreaChart data={trend14d} margin={{ top: 14, right: 16, left: -16, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="cmdLow" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.28} />
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0.01} />
-                  </linearGradient>
-                  <linearGradient id="cmdMed" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#eab308" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="#eab308" stopOpacity={0.01} />
-                  </linearGradient>
-                  <linearGradient id="cmdHigh" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#f97316" stopOpacity={0.2} />
-                    <stop offset="95%" stopColor="#f97316" stopOpacity={0.01} />
-                  </linearGradient>
-                  <linearGradient id="cmdCrit" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#f43f5e" stopOpacity={0.24} />
-                    <stop offset="95%" stopColor="#f43f5e" stopOpacity={0.01} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
-                <XAxis dataKey="day" tick={{ fontSize: 10, fill: '#6e829e' }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#6e829e' }} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0d1523',
-                    border: '1px solid #24354e',
-                    borderRadius: 8,
-                    fontSize: 11,
-                    color: '#e2e8f0',
-                  }}
-                />
-                <Area type="monotone" dataKey="low" name="Low" stroke="#10b981" strokeWidth={2} fill="url(#cmdLow)" />
-                <Area type="monotone" dataKey="medium" name="Medium" stroke="#eab308" strokeWidth={2} fill="url(#cmdMed)" />
-                <Area type="monotone" dataKey="high" name="High" stroke="#f97316" strokeWidth={2} fill="url(#cmdHigh)" />
-                <Area type="monotone" dataKey="critical" name="Critical" stroke="#f43f5e" strokeWidth={2} fill="url(#cmdCrit)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-
-        <div className="cmd-right-stack">
-          <section className="panel cmd-gauge-panel">
-            <div className="panel-head">
-              <div>
-                <h3>Overall Risk Score</h3>
-                <p>Composite enterprise residual score</p>
-              </div>
-              <button className="text-btn" onClick={() => setActive('RISK_DASH')}>
-                Heatmap <ArrowUpRight size={13} />
-              </button>
-            </div>
-            <div className="cmd-gauge-body">
-              <SemiGauge score={metrics.riskIndex} label={riskBandText} color={riskToneColor} />
-            </div>
-          </section>
-
-          <section className="panel cmd-donut-panel">
-            <div className="panel-head">
-              <div>
-                <h3>Severity Distribution</h3>
-                <p>Active CVEs, alerts &amp; incidents</p>
-              </div>
-            </div>
-            <div className="cmd-donut-row">
-              <div style={{ width: 116, height: 116 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={severityPieData}
-                      dataKey="value"
-                      nameKey="name"
-                      innerRadius={34}
-                      outerRadius={50}
-                      paddingAngle={3}
-                      stroke="none"
-                    >
-                      {severityPieData.map((entry) => (
-                        <Cell key={entry.name} fill={entry.color} />
-                      ))}
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="cmd-donut-legend">
-                {severityPieData.map((item) => (
-                  <div className="cmd-donut-item" key={item.name}>
-                    <span>
-                      <i style={{ background: item.color }} />
-                      {item.name}
-                    </span>
-                    <b className="tabular-nums">{item.value}</b>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </section>
-        </div>
-      </div>
-
-      {/* Row 3: 4-Column Radial Telemetry Bento Strip (Image 2 Top Row) */}
-      <div className="bento-4-grid">
-        <section className="panel bento-card">
-          <div className="bento-head">
-            <span><ShieldCheck size={14} /> Compliance &amp; Controls</span>
-            <button className="text-btn" onClick={() => setActive('COMPLIANCE')}>Inspect</button>
-          </div>
-          <div className="bento-body">
-            <RadialRing
-              pct={metrics.compliancePct}
-              valueText={`${metrics.compliancePct}%`}
-              subText="Compliant"
-              color="#22d3ee"
-            />
-            <div className="bento-stats">
-              <div><small>Total Controls</small><b className="tabular-nums">{metrics.totalControls}</b></div>
-              <div><small><i className="dot-cyan" /> Passing</small><b className="tabular-nums">{metrics.passedControls}</b></div>
-              <div><small><i className="dot-amber" /> Control Gaps</small><b className="tabular-nums">{metrics.totalControls - metrics.passedControls}</b></div>
-            </div>
-          </div>
-          <div className="bento-foot ok">
-            <CheckCircle2 size={13} /> Controls mapped across {enterpriseData?.frameworks.length ?? 9} regulatory frameworks
-          </div>
-        </section>
-
-        <section className="panel bento-card">
-          <div className="bento-head">
-            <span><Server size={14} /> CMDB &amp; Assets</span>
-            <button className="text-btn" onClick={() => setActive('ASSET')}>Topology</button>
-          </div>
-          <div className="bento-body">
-            <RadialRing
-              pct={metrics.assetsTotal ? Math.round((metrics.protectedAssets / metrics.assetsTotal) * 100) : 85}
-              valueText={`${metrics.protectedAssets}`}
-              subText="Protected"
-              color="#14b8a6"
-            />
-            <div className="bento-stats">
-              <div><small><i className="dot-cyan" /> Protected</small><b className="tabular-nums">{metrics.protectedAssets}</b></div>
-              <div><small><i className="dot-amber" /> At Risk</small><b className="tabular-nums">{metrics.atRiskAssets}</b></div>
-              <div><small><i className="dot-muted" /> Total Tier-0/1</small><b className="tabular-nums">{metrics.assetsTotal}</b></div>
-            </div>
-          </div>
-          <div className="bento-foot ok">
-            <CheckCircle2 size={13} /> Core banking dependency graph &amp; DR snapshots verified
-          </div>
-        </section>
-
-        <section className="panel bento-card">
-          <div className="bento-head">
-            <span><LockKeyhole size={14} /> Security &amp; Login Alerts</span>
-            <button className="text-btn" onClick={() => setActive('SECURITY_OPS')}>
-              View all <ArrowRight size={12} />
-            </button>
-          </div>
-          <div className="bento-alert-feed">
-            {metrics.alerts.slice(0, 4).map((a) => (
-              <div className="bento-alert-row" key={a.id}>
-                <span className={`sev-dot-${a.severity.toLowerCase()}`} />
-                <div className="bento-alert-copy">
-                  <b>{a.rule}</b>
-                  <small>{a.asset} · {a.source}</small>
-                </div>
-                <span className={`sev-text-${a.severity.toLowerCase()}`}>{a.severity}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="panel bento-card">
-          <div className="bento-head">
-            <span><PackageCheck size={14} /> Patch &amp; Perimeter</span>
-            <button className="text-btn" onClick={() => setActive('PATCH')}>Rollout</button>
-          </div>
-          <div className="bento-body">
-            <RadialRing
-              pct={metrics.patchCompliance}
-              valueText={`${metrics.patchCompliance}%`}
-              subText="Patched"
-              color="#10b981"
-            />
-            <div className="bento-stats">
-              <div><small>Packages</small><b className="tabular-nums">{metrics.patchCount}</b></div>
-              <div><small>Crit/High CVEs</small><b className="tabular-nums">{metrics.critVulns}</b></div>
-              <div><small>SOAR Rules</small><b className="tabular-nums">{enterpriseData?.automationRules.filter((r) => r.enabled).length ?? 6} armed</b></div>
-            </div>
-          </div>
-          <div className="bento-foot ok">
-            <CheckCircle2 size={13} /> Pre-patch rollback snapshots verified on Core Banking
-          </div>
-        </section>
-      </div>
-
-      {/* Row 4: 3-Column Bento Row (Risk Domains + Threat Timeline + Incident Response Stepper — Image 2 Middle Row) */}
-      <div className="bento-3-grid">
-        <section className="panel bento-card">
-          <div className="bento-head">
-            <span><Shield size={14} /> Organisational Risk</span>
-            <button className="text-btn" onClick={() => setActive('RISK_DASH')}>Matrix</button>
-          </div>
-          <div className="bento-body">
-            <SemiGauge score={metrics.riskIndex} label={`${riskBandText} RISK`} color="#22d3ee" />
-            <div className="bento-domain-list">
-              {[
-                { name: 'Identity & IAM', level: 'Low', cls: 'good' },
-                { name: 'Core Banking', level: metrics.overdueRisks ? 'Medium' : 'Low', cls: metrics.overdueRisks ? 'warn' : 'good' },
-                { name: 'Applications / API', level: metrics.critVulns > 2 ? 'High' : 'Medium', cls: metrics.critVulns > 2 ? 'bad' : 'warn' },
-                { name: 'Data Protection', level: 'Low', cls: 'good' },
-                { name: 'SWIFT / Network', level: 'Low', cls: 'good' },
-              ].map((d) => (
-                <div className="bento-domain-row" key={d.name}>
-                  <small>{d.name}</small>
-                  <span className={`bento-lvl ${d.cls}`}>{d.level}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="panel bento-card">
-          <div className="bento-head">
-            <span><Clock3 size={14} /> Cross-Module Threat Timeline</span>
-            <div className="seg-filter" role="tablist">
-              <button className={timelineWindow === '24H' ? 'active' : ''} onClick={() => setTimelineWindow('24H')}>24h</button>
-              <button className={timelineWindow === '7D' ? 'active' : ''} onClick={() => setTimelineWindow('7D')}>7d</button>
-            </div>
-          </div>
-          <div className="threat-timeline-rail">
-            <div className="timeline-axis-line" />
-            <div className="timeline-nodes-grid">
-              {timelineEvents.map((ev, idx) => (
-                <button
-                  type="button"
-                  key={ev.id}
-                  className={`timeline-event-node ${idx % 2 === 0 ? 'top' : 'bottom'}`}
-                  onClick={() => setActive(ev.target)}
-                >
-                  <span className={`tl-dot sev-dot-${ev.severity.toLowerCase()}`} />
-                  <div className="tl-card">
-                    <b>{ev.title}</b>
-                    <small className="tabular-nums">{ev.time} · {ev.severity}</small>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="bento-foot muted-foot">
-            <span><i className="sev-dot-critical" /> Critical</span>
-            <span><i className="sev-dot-high" /> High</span>
-            <span><i className="sev-dot-medium" /> Medium</span>
-            <span><i className="sev-dot-low" /> Controlled</span>
-          </div>
-        </section>
-
-        <section className="panel bento-card">
-          <div className="bento-head">
-            <span><Flame size={14} /> Incident Response Cycle</span>
-            <button className="text-btn" onClick={() => setActive('INCIDENT')}>Queue</button>
-          </div>
-          <div className="bento-body">
-            <RadialRing
-              pct={Math.min(100, Math.max(18, metrics.openIncidents * 11))}
-              valueText={`${metrics.openIncidents}`}
-              subText="Active"
-              color="#22d3ee"
-              size={88}
-            />
-            <div className="bento-stats">
-              <div><small><i className="dot-red" /> Active</small><b className="tabular-nums">{metrics.openIncidents}</b></div>
-              <div><small><i className="dot-amber" /> Critical</small><b className="tabular-nums">{metrics.criticalIncidents}</b></div>
-              <div><small><i className="dot-cyan" /> Contained</small><b className="tabular-nums">{metrics.alerts.filter((a) => a.status === 'CONTAINED').length}</b></div>
-              <div><small><i className="dot-green" /> SLA Met</small><b className="tabular-nums">{dashData?.soc.slaCompliancePct ?? 92}%</b></div>
-            </div>
-          </div>
-          <div className="mini-response-stepper">
-            <div className="mini-stepper-head">Response lifecycle progress</div>
-            <div className="mini-stepper-track">
-              {incidentResponseStages.map((st, idx) => (
-                <div className="mini-step-item" key={st.label}>
-                  <span className={`mini-step-dot ${st.done ? 'done' : st.current ? 'current' : ''}`}>
-                    {st.done ? <Check size={9} /> : null}
-                  </span>
-                  <small>{st.label}</small>
-                  {idx < incidentResponseStages.length - 1 && <i className={st.done ? 'done' : ''} />}
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      </div>
-
-      {/* Row 5: Deterministic Insights + Top Attack Vectors + Cross-Module Scenarios (Image 1 Bottom Row) */}
-      <div className="bento-3-grid">
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h3><Radar size={16} /> Security Correlation Insights</h3>
-              <p>Deterministic priorities derived from CMDB, CVEs, risks &amp; CAB gates</p>
-            </div>
-          </div>
-          <div className="compact-list">
-            {deterministicInsights.map((ins) => (
-              <button
-                type="button"
-                key={ins.title}
-                className="compact-row"
-                onClick={() => setActive(ins.target)}
-              >
-                <div className="compact-main">
-                  <div className="compact-title-line">
-                    <span className="record-key">{ins.badge}</span>
-                    <b>{ins.title}</b>
-                  </div>
-                  <span className="cat-meta-text">{ins.detail}</span>
-                </div>
-                <ArrowUpRight size={14} />
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h3><Flame size={16} /> Top Threat &amp; Exposure Vectors (7d)</h3>
-              <p>Active detections and high-risk exposure sources</p>
-            </div>
-          </div>
-          <div className="severity-list">
-            {attackCategories.map((vec) => (
-              <div className="severity-row" key={vec.name}>
-                <div className="severity-meta">
-                  <span className="cat-meta-text" style={{ color: '#cbd5e1', fontWeight: 600 }}>{vec.name}</span>
-                  <b className="tabular-nums" style={{ fontSize: 11 }}>{vec.count} active</b>
-                </div>
-                <div className="progress-track">
-                  <span
-                    style={{
-                      width: `${Math.min(100, Math.round((vec.count / vec.max) * 100))}%`,
-                      background: vec.color,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h3><GitBranch size={16} /> Cross-Module Integration Engine</h3>
-              <p>Automated end-to-end banking security handoffs (Section 13)</p>
-            </div>
-          </div>
-          <div className="compact-list">
-            {CROSS_MODULE_SCENARIOS.map((sc) => (
-              <div className="compact-row static" key={sc.trigger}>
-                <div className="compact-main">
-                  <b style={{ fontSize: 11, color: '#e2e8f0', display: 'block', marginBottom: 4 }}>{sc.trigger}</b>
-                  <div className="chain-strip">
-                    {sc.chain.map((step, idx) => (
-                      <span key={step} className="chain-step">
-                        {step}
-                        {idx < sc.chain.length - 1 && <ArrowRight size={10} />}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      {/* Row 6: All 10 Core Modules Full Lifecycle Launcher Grid (Section 19) */}
+      {/* Row 3: All 10 Core Modules Full Lifecycle Launcher Grid */}
       <section className="panel" style={{ marginBottom: 18 }}>
         <div className="panel-head">
           <div>
             <h3><Boxes size={16} /> 10 Core Enterprise Modules &amp; Full Workflow Cycles</h3>
-            <p>Click any module to open its advanced dashboard, KPIs, and interactive 13–14 step lifecycle</p>
+            <p>Click any module to open its telemetry command dashboard and interactive 13–14 step lifecycle</p>
           </div>
           <span className="data-tag">UNIFIED CMDB · WORKFLOW · SLA · AUDIT</span>
         </div>
@@ -1027,7 +694,7 @@ export function MainCommandDashboard({
         </div>
       </section>
 
-      {/* Row 7: Recent Security Alerts Triage Table (Image 2 Bottom Row) */}
+      {/* Row 4: Recent Security Alerts Triage Table */}
       <section className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -1052,7 +719,7 @@ export function MainCommandDashboard({
               </tr>
             </thead>
             <tbody>
-              {metrics.alerts.map((alert: SocAlert) => (
+              {visibleAlerts.map((alert: SocAlert) => (
                 <tr key={alert.id}>
                   <td>
                     <b className="record-key tabular-nums">{alert.id}</b>

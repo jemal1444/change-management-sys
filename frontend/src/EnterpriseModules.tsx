@@ -41,7 +41,9 @@ import {
   closeChange,
   createChange,
   decideChange,
+  failChange,
   recordImplementation,
+  rollbackChange,
   scheduleChange,
   startChange,
   submitChange,
@@ -51,8 +53,17 @@ import {
   CmdbAsset,
   EnterpriseOverviewData,
   getChangeHistory,
+  testIntegrationConnector,
   WorkflowEntityDomain,
 } from './enterpriseApi';
+import { AuthUser } from './auth';
+import {
+  ConnectorDeliveryWorkersPanel,
+  EvidenceVaultPanel,
+  ImmutableAuditPanel,
+  MfaAndRbacManagementPanel,
+} from './SecurityVaultPanels';
+import { TelemetryCommandDeck } from './TelemetryCommandDeck';
 import { calcPctDelta, TrendIndicator } from './TrendIndicator';
 import { WorkflowCycleStepper } from './WorkflowCycleStepper';
 import {
@@ -190,19 +201,25 @@ export function ChangeWorkspaceView({
   mode,
   onReload,
   onAdvanceWorkflow,
+  onNavigate,
   busyId,
 }: {
   data: EnterpriseOverviewData;
   mode: 'CHANGE' | 'CALENDAR';
   onReload: () => Promise<void>;
   onAdvanceWorkflow?: (domain: WorkflowEntityDomain, id: string, stepIndex: number) => Promise<void>;
+  onNavigate?: (target: string) => void;
   busyId?: string | null;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
+  const [selectedScope, setSelectedScope] = useState('ALL');
   const [audits, setAudits] = useState<ChangeAuditEvent[]>([]);
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
+  const [failureNote, setFailureNote] = useState('');
+  const [retroNote, setRetroNote] = useState('');
   const [showNewRfc, setShowNewRfc] = useState(false);
   const [rfcSearch, setRfcSearch] = useState('');
   const [rfcFilter, setRfcFilter] = useState<'ALL' | 'PENDING_APPROVAL' | 'SCHEDULED' | 'COMPLETED' | 'FAILED'>('ALL');
@@ -287,6 +304,13 @@ export function ChangeWorkspaceView({
       if (rfcFilter === 'SCHEDULED' && !['SCHEDULED', 'APPROVED', 'IMPLEMENTING'].includes(c.status)) return false;
       if (rfcFilter === 'COMPLETED' && c.status !== 'COMPLETED') return false;
       if (rfcFilter === 'FAILED' && c.status !== 'FAILED') return false;
+      if (selectedScope !== 'ALL') {
+        const svc = `${c.businessService || ''} ${c.changeType}`.toLowerCase();
+        if (selectedScope === 'CORE' && !svc.includes('core')) return false;
+        if (selectedScope === 'DIGITAL' && !svc.includes('digital')) return false;
+        if (selectedScope === 'SECURITY' && !svc.includes('security') && !svc.includes('network')) return false;
+        if (selectedScope === 'DATABASE' && !svc.includes('database') && !svc.includes('oracle')) return false;
+      }
       if (
         selectedStep &&
         inferWorkflowStep('CHANGE', c.status, (c as any).workflowStep) !== selectedStep
@@ -298,7 +322,7 @@ export function ChangeWorkspaceView({
         .toLowerCase()
         .includes(q);
     });
-  }, [data.allChanges, rfcFilter, rfcSearch, selectedStep]);
+  }, [data.allChanges, rfcFilter, rfcSearch, selectedStep, selectedScope]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -350,8 +374,264 @@ export function ChangeWorkspaceView({
     ['SCHEDULED', 'APPROVED', 'IMPLEMENTING'].includes(c.status)
   );
 
+  const wfSteps = MODULE_WORKFLOWS.CHANGE.steps;
+  const backupCount = data.allChanges.filter((c) => c.backupVerified !== false).length;
+
   return (
     <div className="cat-stack">
+      {mode === 'CHANGE' && (
+        <TelemetryCommandDeck
+          overviewTitle="Change Portfolio Overview"
+          overviewSubtitle="Controlled RFC velocity & CAB success"
+          overviewSpark={[
+            { label: 'W-5', value: 78 },
+            { label: 'W-4', value: 82 },
+            { label: 'W-3', value: 85 },
+            { label: 'W-2', value: 88 },
+            { label: 'W-1', value: 90 },
+            { label: 'Now', value: successRate },
+          ]}
+          overviewSparkColor="#22d3ee"
+          overviewMetrics={[
+            {
+              label: 'Total RFCs',
+              value: data.allChanges.length,
+              deltaPct: calcPctDelta(data.allChanges.length, 9),
+              higherIsBetter: true,
+            },
+            {
+              label: 'CAB Queue',
+              value: cabPendingCount,
+              deltaPct: calcPctDelta(cabPendingCount, 4),
+              higherIsBetter: false,
+            },
+            {
+              label: 'Scheduled',
+              value: scheduledCount,
+              deltaPct: calcPctDelta(scheduledCount, 2),
+              higherIsBetter: true,
+            },
+            {
+              label: 'Success %',
+              value: `${successRate}%`,
+              deltaPct: calcPctDelta(successRate, 82),
+              higherIsBetter: true,
+            },
+          ]}
+          breakdownTitle="RFCs by Priority"
+          breakdownSubtitle="Risk & criticality"
+          breakdownTotal={data.allChanges.length}
+          breakdownSlices={[
+            { name: 'Critical', value: Math.max(1, data.allChanges.filter((c) => c.priority === 'CRITICAL').length), color: '#f43f5e', filterKey: 'PENDING_APPROVAL' },
+            { name: 'High', value: Math.max(1, data.allChanges.filter((c) => c.priority === 'HIGH').length), color: '#f97316', filterKey: 'SCHEDULED' },
+            { name: 'Medium', value: Math.max(1, data.allChanges.filter((c) => c.priority === 'MEDIUM').length), color: '#eab308', filterKey: 'PENDING_APPROVAL' },
+            { name: 'Completed', value: Math.max(1, completedCount), color: '#10b981', filterKey: 'COMPLETED' },
+          ]}
+          onSelectBreakdown={(key) => {
+            if (key === 'PENDING_APPROVAL' || key === 'SCHEDULED' || key === 'COMPLETED') {
+              setRfcFilter(key);
+            } else {
+              setRfcFilter('ALL');
+            }
+          }}
+          feedTitle="RFC Lifecycle Feed"
+          feedSubtitle="Live approvals, windows & PIR updates"
+          feedItems={data.allChanges.slice(0, 5).map((chg, idx) => ({
+            id: chg.id,
+            severity: (['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(chg.priority)
+              ? chg.priority
+              : 'MEDIUM') as 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW',
+            title: chg.title,
+            subtitle: `${chg.changeKey} · ${formatStatus(chg.status)}`,
+            timestamp: idx === 0 ? '14:35:08' : idx === 1 ? '14:19:40' : idx === 2 ? '13:44:12' : '11:05:31',
+            onClick: () => setSelectedId(chg.id),
+          }))}
+          hubTitle="Change Blast-Radius & CAB Shield Topology"
+          hubSubtitle="Click any banking tier to filter RFCs across infrastructure"
+          hubScopes={[
+            { key: 'ALL', label: 'All Banking Domains' },
+            { key: 'CORE', label: 'Core Banking (CBS)' },
+            { key: 'DATABASE', label: 'Oracle & Database' },
+            { key: 'SECURITY', label: 'Security & Network' },
+            { key: 'DIGITAL', label: 'Digital Banking' },
+          ]}
+          selectedScope={selectedScope}
+          onSelectScope={setSelectedScope}
+          hubCenterHeadline={failedCount > 0 ? 'ROLLBACK RCA MONITORED' : 'CAB GOVERNANCE ACTIVE'}
+          hubCenterSubline={`${cabPendingCount} CAB pending · ${backupCount}/${data.allChanges.length} backups verified`}
+          hubCenterTone={failedCount > 0 ? 'warn' : 'nominal'}
+          topologyNodes={[
+            {
+              id: 'cw-core',
+              label: 'Core Banking (CBS)',
+              sub: 'RFCs',
+              x: 132,
+              y: 84,
+              count: data.allChanges.filter((c) => c.changeType === 'CORE_BANKING').length,
+              status: data.allChanges.some((c) => c.changeType === 'CORE_BANKING' && c.status === 'PENDING_APPROVAL') ? 'warn' : 'nominal',
+              scopeKey: 'CORE',
+            },
+            {
+              id: 'cw-db',
+              label: 'Oracle & Data Cluster',
+              sub: 'RFCs',
+              x: 320,
+              y: 44,
+              count: data.allChanges.filter((c) => c.changeType === 'DATABASE').length,
+              status: 'nominal',
+              scopeKey: 'DATABASE',
+            },
+            {
+              id: 'cw-sec',
+              label: 'Security & Firewall',
+              sub: 'RFCs',
+              x: 508,
+              y: 84,
+              count: data.allChanges.filter((c) => ['SECURITY', 'NETWORK'].includes(c.changeType)).length,
+              status: cabPendingCount > 0 ? 'warn' : 'nominal',
+              scopeKey: 'SECURITY',
+            },
+            {
+              id: 'cw-dig',
+              label: 'Digital APIs',
+              sub: 'RFCs',
+              x: 122,
+              y: 224,
+              count: data.allChanges.filter((c) => c.changeType === 'DIGITAL_BANKING').length,
+              status: failedCount > 0 ? 'alert' : 'nominal',
+              scopeKey: 'DIGITAL',
+            },
+            {
+              id: 'cw-blk',
+              label: 'Freeze & Collision',
+              sub: 'windows',
+              x: 518,
+              y: 224,
+              count: data.blackoutWindows.length,
+              status: 'nominal',
+              scopeKey: 'ALL',
+            },
+            {
+              id: 'cw-pir',
+              label: 'PIR & Closed RFCs',
+              sub: 'completed',
+              x: 320,
+              y: 262,
+              count: completedCount,
+              status: 'nominal',
+              scopeKey: 'ALL',
+            },
+          ]}
+          infraCards={[
+            {
+              id: 'cw-card-core',
+              title: 'Core Banking RFCs',
+              subtitle: 'CAB & Safety Status',
+              icon: 'database',
+              primaryLabel: 'Success Rate',
+              primaryValue: `${successRate}%`,
+              secondaryLabel: 'Pending CAB',
+              secondaryValue: cabPendingCount,
+              sparkData: [
+                { t: '1', v: 82 },
+                { t: '2', v: 85 },
+                { t: '3', v: 87 },
+                { t: '4', v: 90 },
+                { t: '5', v: successRate },
+              ],
+              onClick: () => setSelectedScope(selectedScope === 'CORE' ? 'ALL' : 'CORE'),
+            },
+            {
+              id: 'cw-card-sec',
+              title: 'Security & Network',
+              subtitle: 'Perimeter Changes',
+              icon: 'network',
+              primaryLabel: 'Scheduled',
+              primaryValue: scheduledCount,
+              secondaryLabel: 'Failed',
+              secondaryValue: failedCount,
+              sparkData: [
+                { t: '1', v: 74 },
+                { t: '2', v: 79 },
+                { t: '3', v: 84 },
+                { t: '4', v: 88 },
+                { t: '5', v: 92 },
+              ],
+              onClick: () => setSelectedScope(selectedScope === 'SECURITY' ? 'ALL' : 'SECURITY'),
+            },
+            {
+              id: 'cw-card-bak',
+              title: 'Backup & Rollback',
+              subtitle: 'Pre-Change Assurance',
+              icon: 'shield',
+              primaryLabel: 'Verified',
+              primaryValue: backupCount,
+              secondaryLabel: 'Blackouts',
+              secondaryValue: data.blackoutWindows.length,
+              sparkData: [
+                { t: '1', v: 88 },
+                { t: '2', v: 90 },
+                { t: '3', v: 93 },
+                { t: '4', v: 95 },
+                { t: '5', v: 98 },
+              ],
+              onClick: () => setSelectedScope('ALL'),
+            },
+          ]}
+          engineTitle="RFC Governance Engine"
+          engineSubtitle="14-step approval & PIR workflow"
+          engineProgressLabel="Lifecycle Completion & Success"
+          engineProgressPct={successRate}
+          engineStages={[
+            {
+              id: 'chg-st-2',
+              label: wfSteps[1]?.label || 'Risk & Impact Assessment',
+              meta: `${stepCounts[2] || 0} assessing`,
+              active: selectedStep === 2,
+              onClick: () => setSelectedStep(selectedStep === 2 ? null : 2),
+            },
+            {
+              id: 'chg-st-5',
+              label: wfSteps[4]?.label || '4-Stage CAB Sign-Off',
+              meta: `${cabPendingCount} awaiting CAB`,
+              active: selectedStep === 5,
+              onClick: () => setSelectedStep(selectedStep === 5 ? null : 5),
+            },
+            {
+              id: 'chg-st-9',
+              label: wfSteps[8]?.label || 'Maintenance Execution',
+              meta: `${scheduledCount} scheduled`,
+              active: selectedStep === 9,
+              onClick: () => setSelectedStep(selectedStep === 9 ? null : 9),
+            },
+            {
+              id: 'chg-st-12',
+              label: wfSteps[11]?.label || 'Independent PIR Review',
+              meta: `${completedCount} closed`,
+              active: selectedStep === 12,
+              onClick: () => setSelectedStep(selectedStep === 12 ? null : 12),
+            },
+          ]}
+          vectorsTitle="Change Categories"
+          vectorsSubtitle="Portfolio distribution"
+          vectors={changeChartData.slice(0, 4).map((c, idx) => ({
+            name: c.type,
+            pct: data.allChanges.length ? Math.round(((c.active + c.completed) / data.allChanges.length) * 100) : 25,
+            valueText: `${c.active + c.completed} RFC`,
+            color: ['#22d3ee', '#f97316', '#eab308', '#10b981'][idx % 4],
+          }))}
+          complianceTitle="Change Governance Status"
+          complianceSubtitle="Audit, SoD & Freeze Checks"
+          complianceRings={[
+            { label: 'Success', subLabel: 'No Rollback', pct: successRate, color: '#10b981', onClick: () => setRfcFilter('COMPLETED') },
+            { label: 'Backups', subLabel: 'Verified', pct: data.allChanges.length ? Math.round((backupCount / data.allChanges.length) * 100) : 100, color: '#22d3ee', onClick: () => setRfcFilter('ALL') },
+            { label: 'SoD Gate', subLabel: 'Enforced', pct: 100, color: '#38bdf8', onClick: () => onNavigate?.('IDENTITY') },
+            { label: 'Audit', subLabel: 'Immutable', pct: 100, color: '#10b981', onClick: () => onNavigate?.('COMPLIANCE') },
+          ]}
+          complianceActionLabel="Open Unified CAB Approval Inbox"
+          onComplianceAction={() => onNavigate?.('APPROVALS')}
+        />
+      )}
       <div className="insight-grid">
         <div className="insight-card static-card">
           <div className="insight-icon blue">
@@ -710,7 +990,12 @@ export function ChangeWorkspaceView({
 
             <div className="rfc-stage-strip">
               {['SECURITY', 'BUSINESS', 'TECHNICAL', 'CAB'].map((st) => {
-                const record = selectedChange.approvals?.find((a) => a.stage === st);
+                const cabVotes = (selectedChange.approvals || []).filter((a) => a.stage === st);
+                const record = cabVotes[cabVotes.length - 1];
+                const needsTwo =
+                  st === 'CAB' &&
+                  (['MAJOR', 'CORE_BANKING', 'SECURITY'].includes(selectedChange.changeType) ||
+                    selectedChange.priority === 'CRITICAL');
                 return (
                   <div
                     key={st}
@@ -722,8 +1007,16 @@ export function ChangeWorkspaceView({
                         : ''
                     }`}
                   >
-                    <small>{st}</small>
-                    <b>{record ? `${record.decision} (${record.approver})` : 'Pending'}</b>
+                    <small>
+                      {st} {needsTwo ? '(2-vote quorum)' : ''}
+                    </small>
+                    <b>
+                      {st === 'CAB' && needsTwo && cabVotes.length > 0
+                        ? `${cabVotes.filter((v) => v.decision === 'APPROVE').length}/2 votes`
+                        : record
+                        ? `${record.decision} (${record.approver})`
+                        : 'Pending'}
+                    </b>
                   </div>
                 );
               })}
@@ -814,20 +1107,37 @@ export function ChangeWorkspaceView({
                   </>
                 )}
                 {selectedChange.status === 'APPROVED' && (
-                  <button
-                    className="btn-primary"
-                    disabled={busy}
-                    onClick={() =>
-                      runLifecycle(() =>
-                        scheduleChange(selectedChange.id, {
-                          start: new Date(Date.now() + 86_400_000).toISOString(),
-                          end: new Date(Date.now() + 93_600_000).toISOString(),
-                        })
-                      )
-                    }
-                  >
-                    Schedule maintenance window
-                  </button>
+                  <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <input
+                      type="text"
+                      placeholder="Optional blackout override justification (managers only)"
+                      value={overrideReason}
+                      onChange={(e) => setOverrideReason(e.target.value)}
+                      style={{
+                        background: '#09101c',
+                        border: '1px solid #1e2e47',
+                        borderRadius: 7,
+                        padding: '7px 10px',
+                        color: '#f1f5f9',
+                        minWidth: 240,
+                      }}
+                    />
+                    <button
+                      className="btn-primary"
+                      disabled={busy}
+                      onClick={() =>
+                        runLifecycle(() =>
+                          scheduleChange(selectedChange.id, {
+                            start: new Date(Date.now() + 86_400_000).toISOString(),
+                            end: new Date(Date.now() + 93_600_000).toISOString(),
+                            blackoutOverrideReason: overrideReason.trim() || undefined,
+                          })
+                        )
+                      }
+                    >
+                      Schedule maintenance window
+                    </button>
+                  </div>
                 )}
                 {selectedChange.status === 'SCHEDULED' && (
                   <button
@@ -853,27 +1163,107 @@ export function ChangeWorkspaceView({
                     Record implementation
                   </button>
                 )}
+                {['SCHEDULED', 'IMPLEMENTING', 'VERIFYING', 'FAILED'].includes(
+                  selectedChange.status
+                ) && (
+                  <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <input
+                      type="text"
+                      placeholder="Failure / rollback verification notes"
+                      value={failureNote}
+                      onChange={(e) => setFailureNote(e.target.value)}
+                      style={{
+                        background: '#09101c',
+                        border: '1px solid #1e2e47',
+                        borderRadius: 7,
+                        padding: '7px 10px',
+                        color: '#f1f5f9',
+                        minWidth: 210,
+                      }}
+                    />
+                    {selectedChange.status !== 'FAILED' && (
+                      <button
+                        className="btn-inline danger"
+                        disabled={busy}
+                        onClick={() =>
+                          runLifecycle(() =>
+                            failChange(
+                              selectedChange.id,
+                              failureNote.trim() || 'Health verification failed during cutover'
+                            )
+                          )
+                        }
+                      >
+                        Record Failure (Auto SEV-2)
+                      </button>
+                    )}
+                    {['FAILED', 'IMPLEMENTING', 'VERIFYING'].includes(selectedChange.status) && (
+                      <button
+                        className="btn-inline primary"
+                        disabled={busy}
+                        onClick={() =>
+                          runLifecycle(() =>
+                            rollbackChange(
+                              selectedChange.id,
+                              failureNote.trim() || 'Validated service restoration & rollback baseline'
+                            )
+                          )
+                        }
+                      >
+                        Verify Rollback
+                      </button>
+                    )}
+                  </div>
+                )}
                 {selectedChange.status === 'VERIFYING' && (
-                  <button
-                    className="btn-primary"
-                    disabled={busy}
-                    onClick={() =>
-                      runLifecycle(() =>
-                        closeChange(selectedChange.id, {
-                          result: 'SUCCESS',
-                          postReview: 'Post-implementation verification passed with zero errors.',
-                        })
-                      )
-                    }
-                  >
-                    Complete &amp; close RFC
-                  </button>
+                  <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    {selectedChange.changeType === 'EMERGENCY' && (
+                      <input
+                        type="text"
+                        placeholder="Mandatory Emergency PIR retrospective findings *"
+                        value={retroNote}
+                        onChange={(e) => setRetroNote(e.target.value)}
+                        style={{
+                          background: '#09101c',
+                          border: '1px solid #1e2e47',
+                          borderRadius: 7,
+                          padding: '7px 10px',
+                          color: '#f1f5f9',
+                          minWidth: 240,
+                        }}
+                      />
+                    )}
+                    <button
+                      className="btn-primary"
+                      disabled={busy}
+                      onClick={() =>
+                        runLifecycle(() =>
+                          closeChange(selectedChange.id, {
+                            result: 'SUCCESS',
+                            postReview: 'Post-implementation verification passed with zero errors.',
+                            retrospectiveFindings:
+                              selectedChange.changeType === 'EMERGENCY'
+                                ? retroNote.trim() || undefined
+                                : undefined,
+                          })
+                        )
+                      }
+                    >
+                      Complete &amp; close RFC
+                    </button>
+                  </div>
                 )}
               </div>
               <button className="btn-secondary" onClick={() => setSelectedId(null)}>
                 Close
               </button>
             </div>
+
+            <EvidenceVaultPanel
+              entityType="CHANGE"
+              entityId={selectedChange.id}
+              title={`Protected Evidence Vault for ${selectedChange.changeKey}`}
+            />
 
             <div className="audit-timeline-box">
               <div className="risk-band-list-head">Immutable change audit trail ({audits.length})</div>
@@ -2643,6 +3033,10 @@ export function ComplianceAuditView({
           </div>
         </div>
       )}
+
+      <EvidenceVaultPanel entityType="COMPLIANCE" title="Compliance & Audit Protected Evidence Vault" />
+
+      <ImmutableAuditPanel />
     </div>
   );
 }
@@ -2658,6 +3052,26 @@ export function IntegrationsAutomationView({
   onRunAutomation: (id: string) => void;
   busyId: string | null;
 }) {
+  const [dispatchSignal, setDispatchSignal] = useState(0);
+  const [dispatchNotice, setDispatchNotice] = useState('');
+  const [testingConnId, setTestingConnId] = useState<string | null>(null);
+
+  const handleTestConnector = async (id: string) => {
+    setTestingConnId(id);
+    setDispatchNotice('');
+    try {
+      const res = await testIntegrationConnector(id);
+      setDispatchNotice(
+        `${res.connector.name}: ${res.delivery.status} (${res.delivery.lastError || `HTTP ${res.delivery.httpStatus || 200}`})`
+      );
+      setDispatchSignal((n) => n + 1);
+    } catch (err: any) {
+      setDispatchNotice(err?.message || 'Unable to test connector dispatch.');
+    } finally {
+      setTestingConnId(null);
+    }
+  };
+
   const connectedCount = useMemo(
     () => data.integrations.filter((i) => i.status === 'CONNECTED').length,
     [data.integrations]
@@ -2750,6 +3164,11 @@ export function IntegrationsAutomationView({
             </div>
           </div>
           <div className="compact-list">
+            {dispatchNotice && (
+              <div className="notice" style={{ marginBottom: 8 }}>
+                <CheckCircle2 size={14} /> {dispatchNotice}
+              </div>
+            )}
             {data.integrations.map((intg) => (
               <div className="compact-row static" key={intg.id}>
                 <div className="compact-main">
@@ -2761,13 +3180,23 @@ export function IntegrationsAutomationView({
                     {intg.purpose} · {intg.protocol} · Synced {intg.lastSync}
                   </div>
                 </div>
-                <span
-                  className={`status-pill ${
-                    intg.status === 'CONNECTED' ? 'approved' : 'pending'
-                  }`}
-                >
-                  {intg.status.toLowerCase()}
-                </span>
+                <div className="row-actions">
+                  <span
+                    className={`status-pill ${
+                      intg.status === 'CONNECTED' ? 'approved' : 'pending'
+                    }`}
+                  >
+                    {intg.status.toLowerCase()}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-inline"
+                    disabled={testingConnId === intg.id}
+                    onClick={() => handleTestConnector(intg.id)}
+                  >
+                    Test Dispatch
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -2816,6 +3245,8 @@ export function IntegrationsAutomationView({
         </section>
       </div>
 
+      <ConnectorDeliveryWorkersPanel refreshSignal={dispatchSignal} />
+
       <section className="panel" style={{ marginTop: 18 }}>
         <div className="panel-head">
           <div>
@@ -2841,9 +3272,97 @@ export function IntegrationsAutomationView({
   );
 }
 
-export function IdentitySodView({ data }: { data: EnterpriseOverviewData }) {
+export function IdentitySodView({
+  data,
+  authUser,
+  onUserUpdated,
+  onReload,
+}: {
+  data: EnterpriseOverviewData;
+  authUser?: AuthUser | null;
+  onUserUpdated?: (user: AuthUser) => void;
+  onReload?: () => Promise<void>;
+}) {
+  const totalUsers = useMemo(
+    () => data.rbacRoles.reduce((sum, r) => sum + r.activeUsers, 0),
+    [data.rbacRoles]
+  );
+  const mfaEnforced = useMemo(
+    () => data.rbacRoles.filter((r) => r.mfaRequired).length,
+    [data.rbacRoles]
+  );
+  const mfaPct = data.rbacRoles.length
+    ? Math.round((mfaEnforced / data.rbacRoles.length) * 100)
+    : 100;
+
   return (
     <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon blue">
+            <Users size={18} />
+          </div>
+          <div className="insight-label">Enterprise RBAC roles</div>
+          <div className="insight-value tabular-nums">{data.rbacRoles.length}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.rbacRoles.length, 9)}
+            higherIsBetter={true}
+            period="vs last review"
+          />
+          <div className="insight-detail">Maker-checker &amp; least privilege</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon green">
+            <ShieldCheck size={18} />
+          </div>
+          <div className="insight-label">Registered RBAC accounts</div>
+          <div className="insight-value tabular-nums">{totalUsers}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(totalUsers, 108)}
+            higherIsBetter={true}
+            period="vs last review"
+          />
+          <div className="insight-detail">Built-in BITSCOM session &amp; MFA auth</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon purple">
+            <LockKeyhole size={18} />
+          </div>
+          <div className="insight-label">MFA coverage</div>
+          <div className="insight-value tabular-nums">{mfaPct}%</div>
+          <TrendIndicator
+            changePct={calcPctDelta(mfaPct, 94)}
+            higherIsBetter={true}
+            period="vs last review"
+          />
+          <div className="insight-detail">Enforced natively without external IdP</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon amber">
+            <Shield size={18} />
+          </div>
+          <div className="insight-label">SoD constraints active</div>
+          <div className="insight-value tabular-nums">{data.rbacRoles.length}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.rbacRoles.length, 10)}
+            higherIsBetter={true}
+            period="vs last review"
+          />
+          <div className="insight-detail">Zero self-approval violations</div>
+        </div>
+      </div>
+
+      {authUser && onUserUpdated && (
+        <MfaAndRbacManagementPanel
+          authUser={authUser}
+          onUserUpdated={onUserUpdated}
+          onReloadOverview={onReload}
+        />
+      )}
+
       <section className="panel table-panel">
         <div className="panel-head">
           <div>
@@ -2851,8 +3370,8 @@ export function IdentitySodView({ data }: { data: EnterpriseOverviewData }) {
               <Users size={16} /> Banking RBAC Roles &amp; Segregation of Duties (Phase 03)
             </h3>
             <p>
-              Keycloak OIDC + Active Directory RBAC separating technical administration from business
-              approvals and audit logs.
+              Built-in BITSCOM session RBAC &amp; MFA engine separating technical
+              administration from business approvals and audit logs.
             </p>
           </div>
           <span className="data-tag">MFA + SOD ENFORCED</span>

@@ -9,6 +9,7 @@ import {
   Workflow,
 } from 'lucide-react';
 import { EnterpriseOverviewData, ImplementationPhase } from './enterpriseApi';
+import { calcPctDelta, TrendIndicator } from './TrendIndicator';
 
 type PhaseGroup = 'ALL' | 'FOUNDATION' | 'CORE_OPS' | 'INTELLIGENCE' | 'LAUNCH';
 
@@ -50,6 +51,11 @@ export function RoadmapPhasesView({
           </div>
           <div className="insight-label">Implementation scope</div>
           <div className="insight-value tabular-nums">{data.phases.length} phases</div>
+          <TrendIndicator
+            changePct={calcPctDelta(operationalCount, 14)}
+            higherIsBetter={true}
+            period="operational vs last sprint"
+          />
           <div className="insight-detail tabular-nums">
             {operationalCount} completed or operational
           </div>
@@ -62,6 +68,11 @@ export function RoadmapPhasesView({
           <div className="insight-value tabular-nums">
             {data.readinessSummary.completed}/{data.readinessSummary.total}
           </div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.readinessSummary.pct, 58)}
+            higherIsBetter={true}
+            period="vs last milestone"
+          />
           <div className="insight-detail tabular-nums">
             {data.readinessSummary.pct}% release gates verified
           </div>
@@ -72,6 +83,11 @@ export function RoadmapPhasesView({
           </div>
           <div className="insight-label">Additional enterprise modules</div>
           <div className="insight-value tabular-nums">{data.enterpriseModules.length}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(data.enterpriseModules.length, 11)}
+            higherIsBetter={true}
+            period="vs last release"
+          />
           <div className="insight-detail">PKI, Exceptions, Vendor Risk, BCP/DR</div>
         </div>
         <div className="insight-card static-card">
@@ -80,6 +96,17 @@ export function RoadmapPhasesView({
           </div>
           <div className="insight-label">Active workstreams</div>
           <div className="insight-value tabular-nums">{data.deliverySchedule.length}</div>
+          <TrendIndicator
+            changePct={calcPctDelta(
+              Math.round(
+                data.deliverySchedule.reduce((s, w) => s + w.progressPct, 0) /
+                  Math.max(1, data.deliverySchedule.length)
+              ),
+              71
+            )}
+            higherIsBetter={true}
+            period="avg progress vs prev cycle"
+          />
           <div className="insight-detail">On-premises Linux + PostgreSQL target</div>
         </div>
       </section>

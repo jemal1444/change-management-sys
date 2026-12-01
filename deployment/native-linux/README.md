@@ -1,6 +1,6 @@
 # Native Linux On-Premises Deployment (No Docker)
 
-Target OS: Oracle Linux / RHEL 8+ or Ubuntu LTS with `systemd`, `nginx`, and **Node.js 22 LTS** (plus optional PostgreSQL 16 HA & Keycloak).
+Target OS: Oracle Linux / RHEL 8+ or Ubuntu LTS with `systemd`, `nginx`, and **Node.js 22 LTS** (with built-in RBAC & MFA session engine and optional PostgreSQL 16 HA).
 
 ## 1. Build Release Bundle
 
@@ -38,7 +38,7 @@ sudo cp .env.example /etc/bitscom/bitscom.env
 sudo chmod 0640 /etc/bitscom/bitscom.env
 ```
 
-Set `NODE_ENV=production`, `PORT=3000`, `BITSCOM_DATA_DIR=/var/lib/bitscom`, and configure `KEYCLOAK_ISSUER_URI` / `BITSCOM_DB_URL` in `/etc/bitscom/bitscom.env`.
+Set `NODE_ENV=production`, `PORT=3000`, `BITSCOM_DATA_DIR=/var/lib/bitscom`, and optionally `BITSCOM_DB_URL` in `/etc/bitscom/bitscom.env`.
 
 ## 3. Install systemd Service & Nginx TLS Proxy
 
