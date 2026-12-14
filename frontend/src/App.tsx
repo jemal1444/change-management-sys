@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bell,
+  BookOpen,
   Boxes,
   BriefcaseBusiness,
   Bug,
@@ -16,26 +17,41 @@ import {
   ClipboardCheck,
   Clock3,
   CloudCog,
+  Code2,
+  Cpu,
+  Database,
+  DatabaseBackup,
+  FileCheck2,
+  FileText,
   FileWarning,
   Filter,
   Flame,
   GitBranch,
   GitPullRequest,
+  Globe,
+  HardDrive,
+  HeartPulse,
+  KeyRound,
   Layers,
   LayoutDashboard,
   LockKeyhole,
   LogOut,
   Menu,
+  Network,
   PackageCheck,
   Plus,
+  Radar,
+  Rocket,
   Search,
   Server,
   Settings,
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
   Ticket,
   Users,
+  Wallet,
   Workflow,
   X,
 } from 'lucide-react';
@@ -49,7 +65,6 @@ import {
 import { AuthScreen } from './AuthScreen';
 import {
   actOnSocAlert,
-  createRecord,
   DashboardCategoriesData,
   getDashboardCategories,
   getRecords,
@@ -79,6 +94,22 @@ import {
   updateAuditFinding,
   WorkflowEntityDomain,
 } from './enterpriseApi';
+import { getPlatformState, PlatformStateData } from './platformApi';
+import { ServiceTaskRecordModal } from './components/ServiceTaskRecordModal';
+import { getServiceTaskSchema } from './serviceTaskSchemas';
+import { ExecutiveIntelligenceSubViews } from './components/DomainExecutiveViews';
+import {
+  ControlLibraryView,
+  ItRiskAssessmentView,
+  MajorIncidentsView,
+  PolicyManagementView,
+  RegulatoryCalendarView,
+  ReleaseManagementView,
+  ServiceCatalogView,
+  ServiceRequestsView,
+} from './components/DomainItsmGrcViews';
+import { DomainCyberInfraVulnIamView } from './components/DomainCyberInfraVulnIamViews';
+import { DomainResilienceDevVendorAutoKnowView } from './components/DomainResilienceDevVendorAutoKnowViews';
 import { RoadmapPhasesView } from './RoadmapPhasesView';
 import { OnPremDeploymentView } from './OnPremDeploymentView';
 import {
@@ -86,6 +117,7 @@ import {
   CmdbDependencyView,
   ComplianceAuditView,
   EnterpriseSuiteView,
+  EvidenceVaultView,
   IdentitySodView,
   IntegrationsAutomationView,
   MyApprovalsView,
@@ -228,52 +260,147 @@ function getDefaultViewForRole(role: string): string {
 
 const nav = [
   {
-    label: 'Dashboards & Executive',
+    label: '01. Executive Intelligence',
     items: [
       { label: 'Command center', icon: LayoutDashboard, key: 'HOME' },
       { label: 'Executive dashboard', icon: ShieldCheck, key: 'EXECUTIVE' },
+      { label: 'CIO / CTO dashboard', icon: Cpu, key: 'CIO_DASH' },
+      { label: 'CISO security posture', icon: Shield, key: 'CISO_DASH' },
       { label: 'SOC dashboard', icon: Flame, key: 'SOC' },
       { label: 'Change dashboard', icon: GitPullRequest, key: 'CHANGE_DASH' },
-      { label: 'Risk dashboard', icon: ShieldAlert, key: 'RISK_DASH' },
+      { label: 'Risk intelligence', icon: ShieldAlert, key: 'RISK_DASH' },
     ],
   },
   {
-    label: 'Service Operations',
+    label: '02. IT Service Management',
     items: [
-      { label: 'Change management', icon: GitPullRequest, key: 'CHANGE' },
+      { label: 'Service catalog', icon: Layers, key: 'SERVICE_CATALOG' },
       { label: 'Incident management', icon: AlertOctagon, key: 'INCIDENT' },
-      { label: 'Security ticketing', icon: Ticket, key: 'TICKET' },
+      { label: 'Major incidents & PIR', icon: Flame, key: 'MAJOR_INCIDENTS' },
       { label: 'Problem management', icon: GitBranch, key: 'PROBLEMS' },
+      { label: 'Change management', icon: GitPullRequest, key: 'CHANGE' },
       { label: 'Change calendar', icon: CalendarClock, key: 'CALENDAR' },
+      { label: 'Release management', icon: Rocket, key: 'RELEASE_MGMT' },
+      { label: 'Service requests', icon: ClipboardCheck, key: 'SERVICE_REQUESTS' },
+      { label: 'SLA management', icon: Clock3, key: 'SLA' },
     ],
   },
   {
-    label: 'Governance & Risk',
+    label: '03. Governance & Compliance',
     items: [
-      { label: 'Risk management', icon: ShieldAlert, key: 'RISK' },
-      { label: 'Compliance & audit', icon: Shield, key: 'COMPLIANCE' },
-      { label: 'Audit evidence', icon: FileWarning, key: 'AUDIT' },
+      { label: 'Enterprise risk', icon: ShieldAlert, key: 'RISK' },
+      { label: 'IT risk assessment (RCSA)', icon: Activity, key: 'IT_RISK_ASSESSMENT' },
+      { label: 'Compliance management', icon: Shield, key: 'COMPLIANCE' },
+      { label: 'Audit management', icon: FileWarning, key: 'AUDIT' },
+      { label: 'Evidence repository', icon: LockKeyhole, key: 'EVIDENCE_VAULT' },
+      { label: 'Policy management', icon: FileText, key: 'POLICY_MGMT' },
+      { label: 'Control library', icon: ShieldCheck, key: 'CONTROL_LIBRARY' },
+      { label: 'Regulatory calendar', icon: CalendarDays, key: 'REG_CALENDAR' },
       { label: 'My approvals', icon: ClipboardCheck, key: 'APPROVALS' },
-      { label: 'SLA & escalations', icon: Clock3, key: 'SLA' },
     ],
   },
   {
-    label: 'Technical Security',
+    label: '04. Cybersecurity Operations',
     items: [
+      { label: 'SOC operations', icon: ShieldCheck, key: 'SECURITY_OPS' },
+      { label: 'SIEM management', icon: Radar, key: 'SIEM_MGMT' },
+      { label: 'SOAR automation', icon: Terminal, key: 'SOAR_AUTOMATION' },
+      { label: 'Threat intelligence', icon: ShieldAlert, key: 'THREAT_INTEL' },
+      { label: 'Security investigations', icon: FileWarning, key: 'SEC_INVESTIGATIONS' },
+      { label: 'Security ticketing', icon: Ticket, key: 'TICKET' },
+      { label: 'Security awareness', icon: Users, key: 'SECURITY_AWARENESS' },
+    ],
+  },
+  {
+    label: '05. IT Infrastructure',
+    items: [
+      { label: 'Asset management', icon: Boxes, key: 'ASSET' },
+      { label: 'CMDB service map', icon: Network, key: 'CMDB_GRAPH' },
+      { label: 'Network & firewall', icon: Globe, key: 'NETWORK_MGMT' },
+      { label: 'Server & EDR mgmt', icon: Server, key: 'SERVER_MGMT' },
+      { label: 'Database governance', icon: Database, key: 'DATABASE_MGMT' },
+      { label: 'Software & licenses', icon: Wallet, key: 'SOFTWARE_LICENSES' },
+      { label: 'Infra monitoring', icon: Cpu, key: 'INFRA_MONITORING' },
+    ],
+  },
+  {
+    label: '06. Vulnerability & Patch',
+    items: [
+      { label: 'Vulnerability assessment', icon: Bug, key: 'VULNERABILITIES' },
+      { label: 'Penetration testing', icon: ShieldAlert, key: 'PENTEST_MGMT' },
       { label: 'Patch management', icon: PackageCheck, key: 'PATCH' },
-      { label: 'Vulnerability management', icon: Bug, key: 'VULNERABILITIES' },
-      { label: 'Asset & CMDB', icon: Boxes, key: 'ASSET' },
-      { label: 'Security operations', icon: ShieldCheck, key: 'SECURITY_OPS' },
+      { label: 'Config & PKI compliance', icon: HardDrive, key: 'CONFIG_COMPLIANCE' },
+      { label: 'Remediation tracking', icon: Activity, key: 'REMEDIATION_TRACKING' },
+      { label: 'Exposure management', icon: Globe, key: 'EXPOSURE_MGMT' },
     ],
   },
   {
-    label: 'Platform & Delivery',
+    label: '07. Identity & Access',
     items: [
-      { label: 'Identity & SoD', icon: Users, key: 'IDENTITY' },
-      { label: 'Integrations & SOAR', icon: CloudCog, key: 'INTEGRATIONS' },
+      { label: 'Identity & MFA', icon: Users, key: 'IDENTITY' },
+      { label: 'Access governance', icon: Shield, key: 'ACCESS_GOVERNANCE' },
+      { label: 'Privileged access (PAM)', icon: KeyRound, key: 'PRIVILEGED_ACCESS' },
+      { label: 'MFA enforcement', icon: LockKeyhole, key: 'MFA_MGMT' },
+      { label: 'Segregation of duties', icon: ShieldCheck, key: 'SOD_MATRIX' },
+      { label: 'Access certification', icon: CheckCircle, key: 'ACCESS_CERTIFICATION' },
+    ],
+  },
+  {
+    label: '08. Business Resilience',
+    items: [
+      { label: 'Business continuity', icon: HeartPulse, key: 'BCP_MGMT' },
+      { label: 'Disaster recovery', icon: Activity, key: 'DR_MGMT' },
+      { label: 'Business impact (BIA)', icon: ShieldCheck, key: 'BIA_MGMT' },
+      { label: 'Backup management', icon: DatabaseBackup, key: 'BACKUP_MGMT' },
+      { label: 'Resilience testing', icon: CheckCircle, key: 'RESILIENCE_TESTING' },
+      { label: 'Service availability', icon: Globe, key: 'SERVICE_AVAILABILITY' },
+    ],
+  },
+  {
+    label: '09. DevSecOps & Applications',
+    items: [
+      { label: 'Application security', icon: Code2, key: 'APP_SECURITY' },
+      { label: 'Secure SDLC gates', icon: GitBranch, key: 'SECURE_SDLC' },
+      { label: 'Code & container sec', icon: Bug, key: 'CODE_SECURITY' },
+      { label: 'API security', icon: Globe, key: 'API_SECURITY' },
+      { label: 'Release governance', icon: Rocket, key: 'RELEASE_GOVERNANCE' },
+      { label: 'Config baselines', icon: HardDrive, key: 'CONFIG_BASELINES' },
+    ],
+  },
+  {
+    label: '10. Vendor & Third Parties',
+    items: [
+      { label: 'Vendor register', icon: BriefcaseBusiness, key: 'VENDOR_REGISTER' },
+      { label: 'Due diligence', icon: ClipboardCheck, key: 'VENDOR_DUE_DILIGENCE' },
+      { label: 'Third-party risk', icon: ShieldAlert, key: 'THIRD_PARTY_RISK' },
+      { label: 'Contract management', icon: FileText, key: 'CONTRACT_MGMT' },
+      { label: 'Vendor SLA', icon: Clock3, key: 'VENDOR_SLA' },
+      { label: 'External connectivity', icon: Network, key: 'EXTERNAL_CONNECTIVITY' },
+    ],
+  },
+  {
+    label: '11. Automation & Integration',
+    items: [
+      { label: 'Workflow designer', icon: Workflow, key: 'WORKFLOW_DESIGNER' },
+      { label: 'Integration hub', icon: CloudCog, key: 'INTEGRATIONS' },
+      { label: 'API management', icon: Globe, key: 'API_MANAGEMENT' },
+      { label: 'Notification center', icon: Bell, key: 'NOTIFICATION_CENTER' },
+      { label: 'SOAR playbooks', icon: Terminal, key: 'SOAR_PLAYBOOKS' },
+      { label: 'Scheduled jobs', icon: Clock3, key: 'SCHEDULED_JOBS' },
+    ],
+  },
+  {
+    label: '12. Knowledge & Administration',
+    items: [
+      { label: 'Knowledge base', icon: BookOpen, key: 'KNOWLEDGE_BASE' },
+      { label: 'SOP repository', icon: FileText, key: 'SOP_REPOSITORY' },
+      { label: 'Reports & analytics', icon: FileCheck2, key: 'REPORTS_ANALYTICS' },
+      { label: 'User management', icon: Users, key: 'USER_MGMT' },
+      { label: 'System configuration', icon: Settings, key: 'SYSTEM_CONFIG' },
+      { label: 'Immutable audit trail', icon: LockKeyhole, key: 'AUDIT_TRAIL' },
+      { label: 'On-prem & live ops', icon: Server, key: 'DEPLOYMENT' },
       { label: '20-Phase roadmap', icon: Layers, key: 'ROADMAP' },
       { label: 'Enterprise suite', icon: Boxes, key: 'ENTERPRISE_SUITE' },
-      { label: 'On-prem & live ops', icon: Server, key: 'DEPLOYMENT' },
     ],
   },
 ];
@@ -303,33 +430,32 @@ function badge(status: string) {
 export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
+  const [envAdminConfigured, setEnvAdminConfigured] = useState(false);
+  const [hasRegisteredUsers, setHasRegisteredUsers] = useState(true);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [active, setActive] = useState('HOME');
   const [viewRole, setViewRole] = useState<'ADMIN' | 'USER'>('ADMIN');
   const [records, setRecords] = useState<WorkRecord[]>(demo);
   const [dashData, setDashData] = useState<DashboardCategoriesData | null>(null);
   const [enterpriseData, setEnterpriseData] = useState<EnterpriseOverviewData | null>(null);
+  const [platformData, setPlatformData] = useState<PlatformStateData | null>(null);
+  const [navSearch, setNavSearch] = useState('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
+  const [taskSuccessNotice, setTaskSuccessNotice] = useState('');
   const [modal, setModal] = useState(false);
+  const [overrideCreateType, setOverrideCreateType] = useState<RecordType | null>(null);
   const [showNotif, setShowNotif] = useState(false);
   const [mobile, setMobile] = useState(false);
-  const [form, setForm] = useState({
-    type: 'CHANGE' as RecordType,
-    title: '',
-    priority: 'MEDIUM',
-    service: '',
-    affectedAsset: '',
-    owner: '',
-    description: '',
-  });
 
   const isReadOnlyUser = authUser ? READ_ONLY_ROLES.has(authUser.role) : false;
   const activePersona = authUser?.role || 'Authenticated User';
   const current = modules.find((m) => m.key === active);
   const currentCategory = dashboardCategories.find((c) => c.key === active);
   const isDashboardView = viewRole === 'ADMIN' ? DASH_KEYS.has(active) : active === 'HOME';
+  const activeTaskSchema = useMemo(() => getServiceTaskSchema(active), [active]);
 
   const filtered = useMemo(
     () =>
@@ -349,6 +475,8 @@ export default function App() {
       .then((st) => {
         if (!live) return;
         setBootstrapRequired(st.bootstrapRequired);
+        setEnvAdminConfigured(Boolean(st.envAdminConfigured));
+        setHasRegisteredUsers(st.hasRegisteredUsers ?? true);
         if (st.authenticated && st.user) {
           setAuthUser(st.user);
           setViewRole(st.user.role === 'Change Requester' ? 'USER' : 'ADMIN');
@@ -368,14 +496,16 @@ export default function App() {
   const loadWorkspaceData = useCallback(async () => {
     if (!authUser) return;
     try {
-      const [p, d, ent] = await Promise.all([
+      const [p, d, ent, plat] = await Promise.all([
         getRecords(current?.key, search),
         getDashboardCategories(),
         getEnterpriseOverview(),
+        getPlatformState(),
       ]);
       setRecords(p.content);
       setDashData(d);
       setEnterpriseData(ent);
+      setPlatformData(plat);
       setError('');
     } catch (err: any) {
       if (String(err?.message || '').includes('401')) {
@@ -394,12 +524,14 @@ export default function App() {
       getRecords(current?.key, search),
       getDashboardCategories(),
       getEnterpriseOverview(),
+      getPlatformState(),
     ])
-      .then(([p, d, ent]) => {
+      .then(([p, d, ent, plat]) => {
         if (live) {
           setRecords(p.content);
           setDashData(d);
           setEnterpriseData(ent);
+          setPlatformData(plat);
           setError('');
         }
       })
@@ -417,18 +549,6 @@ export default function App() {
       live = false;
     };
   }, [authUser, active, current?.key]);
-
-  const create = async () => {
-    if (!form.title.trim()) return;
-    try {
-      await createRecord({ ...form, status: 'NEW' });
-      setModal(false);
-      setForm({ ...form, title: '' });
-      await loadWorkspaceData();
-    } catch {
-      setError('Could not save. Check backend connection and required fields.');
-    }
-  };
 
   const handleAlertAction = async (
     id: string,
@@ -524,7 +644,11 @@ export default function App() {
     setDashData(null);
     setActive('HOME');
     const st = await getAuthStatus().catch(() => null);
-    if (st) setBootstrapRequired(st.bootstrapRequired);
+    if (st) {
+      setBootstrapRequired(st.bootstrapRequired);
+      setEnvAdminConfigured(Boolean(st.envAdminConfigured));
+      setHasRegisteredUsers(st.hasRegisteredUsers ?? true);
+    }
   };
 
   const openCreateFor = (type: RecordType) => {
@@ -532,13 +656,26 @@ export default function App() {
       setError(`Role '${activePersona}' has read-only governance access.`);
       return;
     }
-    setForm((prev) => ({ ...prev, type }));
+    setOverrideCreateType(type);
     setModal(true);
   };
+
+  const openContextCreate = () => {
+    if (isReadOnlyUser) {
+      setError(`Role '${activePersona}' has read-only governance access.`);
+      return;
+    }
+    setOverrideCreateType(null);
+    setModal(true);
+  };
+
+  const allNavItems = useMemo(() => nav.flatMap((g) => g.items), []);
+  const matchedNavItem = allNavItems.find((i) => i.key === active);
 
   const title =
     current?.label ||
     currentCategory?.label ||
+    matchedNavItem?.label ||
     ({
       ROADMAP: '20-Phase implementation roadmap',
       ENTERPRISE_SUITE: 'Additional enterprise modules',
@@ -550,7 +687,8 @@ export default function App() {
       PROBLEMS: 'Problem management',
       SECURITY_OPS: 'Security operations',
       COMPLIANCE: 'Compliance & audit',
-      AUDIT: 'Audit evidence & findings',
+      AUDIT: 'Audit findings & remediation',
+      EVIDENCE_VAULT: 'Protected Evidence Vault',
       INTEGRATIONS: 'Integrations & automation',
       DEPLOYMENT: 'On-premises deployment & live operations',
     } as Record<string, string>)[active] ||
@@ -606,9 +744,12 @@ export default function App() {
     return (
       <AuthScreen
         bootstrapRequired={bootstrapRequired}
+        envAdminConfigured={envAdminConfigured}
+        hasRegisteredUsers={hasRegisteredUsers}
         onAuthenticated={(u) => {
           setAuthUser(u);
           setBootstrapRequired(false);
+          setHasRegisteredUsers(true);
           setViewRole(u.role === 'Change Requester' ? 'USER' : 'ADMIN');
           setActive(getDefaultViewForRole(u.role));
         }}
@@ -645,31 +786,80 @@ export default function App() {
           </div>
           <ChevronDown size={15} />
         </div>
+        {viewRole === 'ADMIN' && (
+          <div className="nav-filter-box">
+            <Search size={14} />
+            <input
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              placeholder="Filter 12 domains & modules..."
+              aria-label="Filter navigation modules"
+            />
+          </div>
+        )}
         <div className="nav-scroll">
-          {(viewRole === 'ADMIN' ? nav : userNav).map((group) => (
-            <section className="nav-group" key={group.label}>
-              <div className="nav-label">{group.label}</div>
-              {group.items.map((item) => (
+          {(viewRole === 'ADMIN' ? nav : userNav).map((group) => {
+            const q = navSearch.trim().toLowerCase();
+            const visibleItems = q
+              ? group.items.filter(
+                  (i) =>
+                    i.label.toLowerCase().includes(q) ||
+                    group.label.toLowerCase().includes(q)
+                )
+              : group.items;
+            if (q && visibleItems.length === 0) return null;
+            const hasActive = group.items.some((i) => i.key === active);
+            const isCollapsed = !q && collapsedGroups[group.label] && !hasActive;
+            return (
+              <section className="nav-group" key={group.label}>
                 <button
-                  key={item.key}
-                  className={`nav-item ${active === item.key ? 'active' : ''}`}
-                  onClick={() => {
-                    setActive(item.key);
-                    setMobile(false);
-                  }}
+                  type="button"
+                  className={`nav-group-btn ${hasActive ? 'active-group' : ''}`}
+                  onClick={() =>
+                    setCollapsedGroups((prev) => ({
+                      ...prev,
+                      [group.label]: !prev[group.label],
+                    }))
+                  }
                 >
-                  <item.icon size={18} />
-                  <span>{item.label}</span>
-                  {item.key === 'APPROVALS' && <em>{pendingApprovalsBadge}</em>}
+                  <span>{group.label}</span>
+                  <ChevronDown
+                    size={13}
+                    style={{
+                      transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
+                      transition: 'transform 0.15s',
+                    }}
+                  />
                 </button>
-              ))}
-            </section>
-          ))}
+                {!isCollapsed &&
+                  visibleItems.map((item) => (
+                    <button
+                      key={item.key}
+                      className={`nav-item ${active === item.key ? 'active' : ''}`}
+                      onClick={() => {
+                        setActive(item.key);
+                        setMobile(false);
+                      }}
+                    >
+                      <item.icon size={17} />
+                      <span>{item.label}</span>
+                      {item.key === 'APPROVALS' && <em>{pendingApprovalsBadge}</em>}
+                    </button>
+                  ))}
+              </section>
+            );
+          })}
         </div>
         <div className="sidebar-bottom">
           <div className="secure-note">
             <LockKeyhole size={15} />
-            <span>{authUser.mfaEnabled ? 'MFA Verified Session' : 'Session Authenticated'}</span>
+            <span>
+              {authUser.mfaVerified
+                ? 'MFA Verified Session'
+                : authUser.mfaEnabled
+                ? 'MFA Re-Auth Required'
+                : 'MFA Setup Required'}
+            </span>
             <i />
           </div>
           <button className="nav-item" onClick={() => setActive('IDENTITY')}>
@@ -705,7 +895,7 @@ export default function App() {
           <div className="top-actions">
             <div className="session-badge" title={`Authenticated as ${authUser.email}`}>
               <strong>{authUser.role}</strong>
-              <span>{authUser.mfaEnabled ? 'TOTP MFA' : 'Enroll MFA'}</span>
+              <span>{authUser.mfaVerified ? 'MFA Verified' : 'Enroll MFA'}</span>
             </div>
             <div className="environment">
               <i /> {isReadOnlyUser ? 'Read-only Auditor' : viewRole === 'ADMIN' ? 'Production live' : 'User workspace'}
@@ -751,17 +941,50 @@ export default function App() {
                 <Activity size={16} /> Live overview
               </button>
               {!isReadOnlyUser && (
-                <button className="btn-primary" onClick={() => setModal(true)}>
-                  <Plus size={17} /> {viewRole === 'ADMIN' ? 'Create record' : 'Submit request'}
+                <button className="btn-primary" onClick={openContextCreate}>
+                  <Plus size={17} /> {viewRole === 'ADMIN' ? `Create record (${activeTaskSchema.taskLabel})` : 'Submit request'}
                 </button>
               )}
             </div>
           </div>
 
+          {taskSuccessNotice && (
+            <div className="notice" style={{ justifyContent: 'space-between', borderColor: 'rgba(16, 185, 129, 0.45)', background: 'rgba(16, 185, 129, 0.12)', color: '#a7f3d0' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <CheckCircle size={16} /> {taskSuccessNotice}
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setTaskSuccessNotice('')}
+                aria-label="Dismiss notification"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="notice">
               <AlertOctagon size={16} />
               {error}
+            </div>
+          )}
+
+          {!authUser.mfaVerified && active !== 'IDENTITY' && (
+            <div className="notice" style={{ justifyContent: 'space-between' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <LockKeyhole size={16} />
+                Critical banking modules (Changes, Evidence Vault, Audit Ledger, Backups) require an
+                MFA-verified session.
+              </span>
+              <button
+                type="button"
+                className="btn-inline primary"
+                onClick={() => setActive('IDENTITY')}
+              >
+                Enroll &amp; Verify TOTP MFA
+              </button>
             </div>
           )}
 
@@ -884,7 +1107,10 @@ export default function App() {
             <IdentitySodView
               data={enterpriseData}
               authUser={authUser}
-              onUserUpdated={(updated) => setAuthUser(updated)}
+              onUserUpdated={(updated) => {
+                setAuthUser(updated);
+                loadWorkspaceData().catch(() => {});
+              }}
               onReload={loadWorkspaceData}
             />
           ) : active === 'APPROVALS' && enterpriseData ? (
@@ -958,6 +1184,8 @@ export default function App() {
               onAdvanceWorkflow={handleAdvanceWorkflow}
               busyId={busyId}
             />
+          ) : active === 'EVIDENCE_VAULT' ? (
+            <EvidenceVaultView authUser={authUser} />
           ) : active === 'INTEGRATIONS' && enterpriseData ? (
             <IntegrationsAutomationView
               data={enterpriseData}
@@ -1038,6 +1266,127 @@ export default function App() {
             />
           ) : active === 'DEPLOYMENT' ? (
             <OnPremDeploymentView onDataRestored={loadWorkspaceData} />
+          ) : (active === 'CIO_DASH' || active === 'CISO_DASH') && platformData ? (
+            <ExecutiveIntelligenceSubViews
+              mode={active as 'CIO_DASH' | 'CISO_DASH'}
+              platform={platformData}
+              dashData={dashData}
+              enterpriseData={enterpriseData}
+              onNavigate={setActive}
+            />
+          ) : active === 'SERVICE_CATALOG' && platformData ? (
+            <ServiceCatalogView
+              platform={platformData}
+              onReload={loadWorkspaceData}
+              onNavigate={setActive}
+            />
+          ) : active === 'SERVICE_REQUESTS' && platformData ? (
+            <ServiceRequestsView
+              platform={platformData}
+              onReload={loadWorkspaceData}
+              onNavigate={setActive}
+            />
+          ) : active === 'MAJOR_INCIDENTS' && platformData ? (
+            <MajorIncidentsView
+              platform={platformData}
+              onReload={loadWorkspaceData}
+              onNavigate={setActive}
+            />
+          ) : active === 'RELEASE_MGMT' && platformData ? (
+            <ReleaseManagementView
+              platform={platformData}
+              onReload={loadWorkspaceData}
+              onNavigate={setActive}
+            />
+          ) : active === 'IT_RISK_ASSESSMENT' && platformData ? (
+            <ItRiskAssessmentView platform={platformData} onNavigate={setActive} />
+          ) : active === 'POLICY_MGMT' && platformData ? (
+            <PolicyManagementView
+              platform={platformData}
+              onReload={loadWorkspaceData}
+              onNavigate={setActive}
+            />
+          ) : active === 'CONTROL_LIBRARY' && platformData ? (
+            <ControlLibraryView
+              platform={platformData}
+              onReload={loadWorkspaceData}
+              onNavigate={setActive}
+            />
+          ) : active === 'REG_CALENDAR' && platformData ? (
+            <RegulatoryCalendarView
+              platform={platformData}
+              onReload={loadWorkspaceData}
+              onNavigate={setActive}
+            />
+          ) : [
+              'SIEM_MGMT',
+              'SOAR_AUTOMATION',
+              'THREAT_INTEL',
+              'SEC_INVESTIGATIONS',
+              'SECURITY_AWARENESS',
+              'CMDB_GRAPH',
+              'NETWORK_MGMT',
+              'SERVER_MGMT',
+              'DATABASE_MGMT',
+              'SOFTWARE_LICENSES',
+              'INFRA_MONITORING',
+              'PENTEST_MGMT',
+              'CONFIG_COMPLIANCE',
+              'REMEDIATION_TRACKING',
+              'EXPOSURE_MGMT',
+              'ACCESS_GOVERNANCE',
+              'PRIVILEGED_ACCESS',
+              'MFA_MGMT',
+              'SOD_MATRIX',
+              'ACCESS_CERTIFICATION',
+            ].includes(active) && platformData ? (
+            <DomainCyberInfraVulnIamView
+              viewKey={active}
+              platform={platformData}
+              enterpriseData={enterpriseData}
+              authUser={authUser}
+              onReload={loadWorkspaceData}
+              onNavigate={setActive}
+            />
+          ) : [
+              'BCP_MGMT',
+              'DR_MGMT',
+              'BIA_MGMT',
+              'BACKUP_MGMT',
+              'RESILIENCE_TESTING',
+              'SERVICE_AVAILABILITY',
+              'APP_SECURITY',
+              'SECURE_SDLC',
+              'CODE_SECURITY',
+              'API_SECURITY',
+              'RELEASE_GOVERNANCE',
+              'CONFIG_BASELINES',
+              'VENDOR_REGISTER',
+              'VENDOR_DUE_DILIGENCE',
+              'THIRD_PARTY_RISK',
+              'CONTRACT_MGMT',
+              'VENDOR_SLA',
+              'EXTERNAL_CONNECTIVITY',
+              'WORKFLOW_DESIGNER',
+              'API_MANAGEMENT',
+              'NOTIFICATION_CENTER',
+              'SOAR_PLAYBOOKS',
+              'SCHEDULED_JOBS',
+              'KNOWLEDGE_BASE',
+              'SOP_REPOSITORY',
+              'REPORTS_ANALYTICS',
+              'USER_MGMT',
+              'SYSTEM_CONFIG',
+              'AUDIT_TRAIL',
+            ].includes(active) && platformData ? (
+            <DomainResilienceDevVendorAutoKnowView
+              viewKey={active}
+              platform={platformData}
+              enterpriseData={enterpriseData}
+              authUser={authUser}
+              onReload={loadWorkspaceData}
+              onNavigate={setActive}
+            />
           ) : (
             <section className="panel module-panel">
               <div className="panel-head">
@@ -1069,102 +1418,95 @@ export default function App() {
             </section>
           )}
 
+          {records.some((r) => r.taskKey === active) && (
+            <section className="panel" style={{ marginTop: 18 }}>
+              <div className="panel-head">
+                <div>
+                  <h3>
+                    <ClipboardCheck size={16} /> Service Task Records — {activeTaskSchema.taskLabel}
+                  </h3>
+                  <p>
+                    Records created directly from this left-navbar task with mandatory governance steps verified
+                  </p>
+                </div>
+                <span className="data-tag tabular-nums">
+                  {records.filter((r) => r.taskKey === active).length} task record(s)
+                </span>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>KEY</th>
+                      <th>TITLE</th>
+                      <th>SERVICE / ASSET</th>
+                      <th>MANDATORY STEPS VERIFIED</th>
+                      <th>PRIORITY</th>
+                      <th>STATUS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {records
+                      .filter((r) => r.taskKey === active)
+                      .map((r) => (
+                        <tr key={r.id}>
+                          <td className="record-key">{r.recordKey}</td>
+                          <td>
+                            <b>{r.title}</b>
+                            <small>{r.owner || 'Assigned Team'}</small>
+                          </td>
+                          <td>
+                            {r.service || '—'}
+                            <small>{r.affectedAsset || '—'}</small>
+                          </td>
+                          <td className="tabular-nums">
+                            {Array.isArray(r.mandatorySteps) && r.mandatorySteps.length > 0
+                              ? `${r.mandatorySteps.filter((s) => s.includes('VERIFIED')).length}/${r.mandatorySteps.length} stages staged`
+                              : `Stage ${r.workflowStep || 1}`}
+                          </td>
+                          <td>
+                            <span className={`priority ${r.priority.toLowerCase()}`}>
+                              <i />
+                              {r.priority}
+                            </span>
+                          </td>
+                          <td>
+                            <span className={`status-pill ${badge(r.status).replaceAll(' ', '_')}`}>
+                              {badge(r.status)}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
           <footer>
             BITSCOM Enterprise <span>•</span> Internal banking system <span>•</span> v1.0.0
           </footer>
         </div>
       </main>
 
-      {modal && (
-        <div className="modal-backdrop" onClick={() => setModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <h2>Create new record</h2>
-                <p>Register a controlled banking IT or security activity.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setModal(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <div className="form-grid">
-              <label>
-                Record type
-                <select
-                  value={form.type}
-                  onChange={(e) => setForm({ ...form, type: e.target.value as RecordType })}
-                >
-                  {modules.map((m) => (
-                    <option value={m.key} key={m.key}>
-                      {m.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Priority
-                <select
-                  value={form.priority}
-                  onChange={(e) => setForm({ ...form, priority: e.target.value })}
-                >
-                  <option>LOW</option>
-                  <option>MEDIUM</option>
-                  <option>HIGH</option>
-                  <option>CRITICAL</option>
-                </select>
-              </label>
-              <label className="full">
-                Title *
-                <input
-                  value={form.title}
-                  onChange={(e) => setForm({ ...form, title: e.target.value })}
-                  placeholder="Describe the change, risk or incident"
-                />
-              </label>
-              <label>
-                Business service
-                <input
-                  value={form.service}
-                  onChange={(e) => setForm({ ...form, service: e.target.value })}
-                  placeholder="Core Banking"
-                />
-              </label>
-              <label>
-                Affected asset
-                <input
-                  value={form.affectedAsset}
-                  onChange={(e) => setForm({ ...form, affectedAsset: e.target.value })}
-                  placeholder="CBS-APP-PROD-01"
-                />
-              </label>
-              <label>
-                Owner
-                <input
-                  value={form.owner}
-                  onChange={(e) => setForm({ ...form, owner: e.target.value })}
-                  placeholder="Responsible team"
-                />
-              </label>
-              <label className="full">
-                Description
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="Business justification, technical details and impact..."
-                />
-              </label>
-            </div>
-            <div className="modal-actions">
-              <button className="btn-secondary" onClick={() => setModal(false)}>
-                Cancel
-              </button>
-              <button className="btn-primary" onClick={create}>
-                <Plus size={16} /> Create record
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ServiceTaskRecordModal
+        open={modal}
+        activeNavKey={active}
+        overrideRecordType={overrideCreateType}
+        requesterEmail={authUser.email}
+        onClose={() => {
+          setModal(false);
+          setOverrideCreateType(null);
+        }}
+        onCreated={async (res) => {
+          setModal(false);
+          setOverrideCreateType(null);
+          setTaskSuccessNotice(
+            `Created ${res.record.recordKey} (${res.taskLabel}) with all ${res.mandatoryStepsCount} mandatory gates verified and logged to audit ledger.`
+          );
+          await loadWorkspaceData();
+        }}
+      />
 
       {showNotif && (
         <div

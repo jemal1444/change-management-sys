@@ -12,6 +12,7 @@ EnvironmentFile=/etc/bitscom/bitscom.env
 Environment=NODE_ENV=production
 Environment=PORT=3000
 Environment=BITSCOM_DATA_DIR=/var/lib/bitscom
+Environment=BITSCOM_EVIDENCE_DIR=/var/lib/bitscom/evidence
 ExecStart=/usr/bin/node /opt/bitscom/current/server.js
 Restart=on-failure
 RestartSec=5
@@ -24,7 +25,7 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
-ReadWritePaths=/var/lib/bitscom /var/log/bitscom
+ReadWritePaths=/var/lib/bitscom /var/lib/bitscom/evidence /var/log/bitscom
 UMask=0027
 
 [Install]

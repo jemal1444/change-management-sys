@@ -7,6 +7,7 @@ export type AuthUser = {
   role: string;
   department: string;
   mfaEnabled: boolean;
+  mfaVerified?: boolean;
   active?: boolean;
   lastLoginAt?: string | null;
   createdAt?: string;
@@ -19,6 +20,8 @@ export type MfaSetupPayload = {
 
 export type AuthStatusResponse = {
   bootstrapRequired: boolean;
+  envAdminConfigured?: boolean;
+  hasRegisteredUsers?: boolean;
   authenticated: boolean;
   user: AuthUser | null;
   availableRoles: string[];
@@ -153,7 +156,9 @@ export async function enrollMfa(): Promise<MfaSetupPayload> {
   return r.json();
 }
 
-export async function activateMfa(code: string): Promise<{ user: AuthUser }> {
+export async function activateMfa(
+  code: string
+): Promise<{ token?: string; mfaVerified?: boolean; user: AuthUser }> {
   const r = await fetch(`${AUTH_API}/mfa/activate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
@@ -162,7 +167,11 @@ export async function activateMfa(code: string): Promise<{ user: AuthUser }> {
   if (!r.ok) {
     throw new Error(await parseErrorMessage(r, `MFA activation failed (${r.status})`));
   }
-  return r.json();
+  const data = await r.json();
+  if (data?.token) {
+    setSessionToken(data.token);
+  }
+  return data;
 }
 
 export async function listRbacUsers(): Promise<{ users: AuthUser[]; roles: string[] }> {

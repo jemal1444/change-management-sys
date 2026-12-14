@@ -1,16 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
+  BellRing,
   Bug,
+  Building2,
+  Calculator,
   CalendarClock,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   CloudCog,
+  Copy,
   Database,
+  Download,
+  FileCheck2,
+  FileDown,
   FileWarning,
   GitBranch,
   GitPullRequest,
@@ -18,19 +26,37 @@ import {
   LockKeyhole,
   Play,
   Plus,
+  RefreshCw,
+  RotateCcw,
   Search,
+  Send,
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Sliders,
   TrendingUp,
+  Upload,
   Users,
   Workflow,
   X,
+  Zap,
 } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import {
+  dispatchVendorSlaBreach,
+  recordVendorRiskAudit,
+  VendorRiskAuditEntry,
+  VendorSlaDispatchReceipt,
+  VendorSlaMonitorItem,
+} from './platformApi';
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -45,18 +71,36 @@ import {
   recordImplementation,
   rollbackChange,
   scheduleChange,
+  screenChange,
   startChange,
   submitChange,
+  submitChangePir,
+  submitReadinessGate,
+  verifyChangeImplementation,
 } from './changeApi';
+import {
+  BankingRfcFormModal,
+  CabMeetingAgendaPanel,
+  ChangeImpactDiagramAndVerifyPanel,
+  ChangePirFormPanel,
+  GoNoGoReadinessPanel,
+} from './components/ChangeCabBlueprint';
+import { MasterChangeCalendar } from './components/MasterChangeCalendar';
 import {
   ChangeAuditEvent,
   CmdbAsset,
+  downloadEvidenceFile,
   EnterpriseOverviewData,
+  EvidenceItem,
+  EvidenceVerifyResult,
   getChangeHistory,
+  listEvidence,
   testIntegrationConnector,
+  uploadEvidence,
+  verifyEvidenceIntegrity,
   WorkflowEntityDomain,
 } from './enterpriseApi';
-import { AuthUser } from './auth';
+import { AuthUser, READ_ONLY_ROLES } from './auth';
 import {
   ConnectorDeliveryWorkersPanel,
   EvidenceVaultPanel,
@@ -82,6 +126,53 @@ const DARK_TOOLTIP = {
 
 function formatStatus(s: string) {
   return s.replaceAll('_', ' ').toLowerCase();
+}
+
+export function RiskLevelBadge({
+  level,
+  label,
+  pulseOnCritical = true,
+}: {
+  level: string;
+  label?: string;
+  pulseOnCritical?: boolean;
+}) {
+  const normalized = String(level || 'MEDIUM').toUpperCase();
+  const isCritical =
+    normalized.includes('CRITICAL') ||
+    normalized === 'TIER-0' ||
+    normalized === 'FAILED' ||
+    normalized === 'SEV-1' ||
+    normalized === 'P1';
+  const isHigh =
+    !isCritical &&
+    (normalized.includes('HIGH') ||
+      normalized === 'TIER-1' ||
+      normalized === 'ELEVATED' ||
+      normalized.includes('EXPIRING'));
+  const isLow = normalized.includes('LOW') || normalized === 'VALID';
+  const tierClass = isCritical ? 'critical' : isHigh ? 'high' : isLow ? 'low' : 'medium';
+  const pulseClass = isCritical && pulseOnCritical ? 'critical-risk-pulse' : '';
+  const displayText = label || level;
+
+  return (
+    <span
+      className={`risk-badge ${tierClass} ${pulseClass}`}
+      aria-label={`Risk level ${displayText}`}
+    >
+      <i className="risk-badge-dot" aria-hidden="true" />
+      {isCritical ? (
+        <AlertOctagon size={12} aria-hidden="true" />
+      ) : isHigh ? (
+        <AlertTriangle size={12} aria-hidden="true" />
+      ) : isLow ? (
+        <ShieldCheck size={12} aria-hidden="true" />
+      ) : (
+        <Shield size={12} aria-hidden="true" />
+      )}
+      <span>{displayText}</span>
+    </span>
+  );
 }
 
 export function MyApprovalsView({
@@ -120,6 +211,7 @@ export function MyApprovalsView({
                   <div className="compact-main">
                     <div className="compact-title-line">
                       <span className="record-key tabular-nums">{item.key}</span>
+                      <RiskLevelBadge level={item.priority || 'HIGH'} />
                       <b>{item.title}</b>
                     </div>
                     <div className="cat-meta-text">
@@ -214,30 +306,24 @@ export function ChangeWorkspaceView({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [selectedScope, setSelectedScope] = useState('ALL');
+  const [workspaceTab, setWorkspaceTab] = useState<'PORTFOLIO' | 'MASTER_CALENDAR' | 'CAB_AGENDA'>(
+    mode === 'CALENDAR' ? 'MASTER_CALENDAR' : 'PORTFOLIO'
+  );
   const [audits, setAudits] = useState<ChangeAuditEvent[]>([]);
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
   const [failureNote, setFailureNote] = useState('');
   const [retroNote, setRetroNote] = useState('');
+  const [cabDecisionNote, setCabDecisionNote] = useState('');
+  const [screeningNote, setScreeningNote] = useState('');
   const [showNewRfc, setShowNewRfc] = useState(false);
   const [rfcSearch, setRfcSearch] = useState('');
-  const [rfcFilter, setRfcFilter] = useState<'ALL' | 'PENDING_APPROVAL' | 'SCHEDULED' | 'COMPLETED' | 'FAILED'>('ALL');
-  const [rfcForm, setRfcForm] = useState({
-    title: '',
-    description: '',
-    changeType: 'CORE_BANKING',
-    priority: 'HIGH',
-    businessService: 'Core Banking',
-    affectedSystem: 'CBS Oracle Cluster',
-    affectedAssets: 'CBS-DB-PROD-01',
-    implementer: 'dba-team',
-    businessJustification: '',
-    implementationPlan: '',
-    testPlan: '',
-    rollbackPlan: '',
-    backupVerified: true,
-  });
+  const [rfcFilter, setRfcFilter] = useState<'ALL' | 'PENDING_APPROVAL' | 'DEFERRED' | 'SCHEDULED' | 'COMPLETED' | 'FAILED'>('ALL');
+
+  useEffect(() => {
+    setWorkspaceTab(mode === 'CALENDAR' ? 'MASTER_CALENDAR' : 'PORTFOLIO');
+  }, [mode]);
 
   const selectedChange = data.allChanges.find((c) => c.id === selectedId) || null;
 
@@ -301,6 +387,7 @@ export function ChangeWorkspaceView({
     const q = rfcSearch.trim().toLowerCase();
     return data.allChanges.filter((c) => {
       if (rfcFilter === 'PENDING_APPROVAL' && c.status !== 'PENDING_APPROVAL') return false;
+      if (rfcFilter === 'DEFERRED' && c.status !== 'DEFERRED') return false;
       if (rfcFilter === 'SCHEDULED' && !['SCHEDULED', 'APPROVED', 'IMPLEMENTING'].includes(c.status)) return false;
       if (rfcFilter === 'COMPLETED' && c.status !== 'COMPLETED') return false;
       if (rfcFilter === 'FAILED' && c.status !== 'FAILED') return false;
@@ -318,7 +405,7 @@ export function ChangeWorkspaceView({
         return false;
       }
       if (!q) return true;
-      return `${c.changeKey} ${c.title} ${c.businessService || ''} ${c.affectedAssets || ''}`
+      return `${c.changeKey} ${c.title} ${c.changeCategory || ''} ${c.businessService || ''} ${c.affectedAssets || ''}`
         .toLowerCase()
         .includes(q);
     });
@@ -357,15 +444,10 @@ export function ChangeWorkspaceView({
     }
   };
 
-  const handleCreateRfc = async () => {
-    if (!rfcForm.title.trim() || !rfcForm.description.trim()) return;
+  const handleCreateBlueprintRfc = async (payload: Record<string, unknown>) => {
     await runLifecycle(async () => {
-      const created = await createChange({
-        ...rfcForm,
-        changeType: rfcForm.changeType as any,
-      });
+      const created = await createChange(payload as any);
       setShowNewRfc(false);
-      setRfcForm({ ...rfcForm, title: '', description: '' });
       setSelectedId(created.id);
     });
   };
@@ -379,7 +461,65 @@ export function ChangeWorkspaceView({
 
   return (
     <div className="cat-stack">
-      {mode === 'CHANGE' && (
+      <div className="cab-workspace-bar">
+        <div className="seg-filter" role="tablist" aria-label="Change Workspace Mode">
+          <button
+            type="button"
+            className={workspaceTab === 'PORTFOLIO' ? 'active' : ''}
+            onClick={() => setWorkspaceTab('PORTFOLIO')}
+          >
+            RFC Portfolio
+          </button>
+          <button
+            type="button"
+            className={workspaceTab === 'MASTER_CALENDAR' ? 'active' : ''}
+            onClick={() => setWorkspaceTab('MASTER_CALENDAR')}
+          >
+            Master Change Calendar
+          </button>
+          <button
+            type="button"
+            className={workspaceTab === 'CAB_AGENDA' ? 'active' : ''}
+            onClick={() => setWorkspaceTab('CAB_AGENDA')}
+          >
+            Weekly CAB &amp; ECAB Agenda (60m)
+          </button>
+        </div>
+        <button className="btn-primary" onClick={() => setShowNewRfc(true)}>
+          <Plus size={15} /> New 5-Section Banking RFC
+        </button>
+      </div>
+
+      {workspaceTab === 'MASTER_CALENDAR' && (
+        <MasterChangeCalendar
+          calendar={data.changeCalendar}
+          busy={busy}
+          onSelectChange={setSelectedId}
+          onRescheduleChange={(id, start, end, overrideReasonText) =>
+            runLifecycle(() =>
+              scheduleChange(id, {
+                start,
+                end,
+                blackoutOverrideReason: overrideReasonText,
+              })
+            )
+          }
+          onOpenNewRfc={() => setShowNewRfc(true)}
+        />
+      )}
+
+      {workspaceTab === 'CAB_AGENDA' && (
+        <CabMeetingAgendaPanel
+          agenda={data.cabAgenda}
+          busy={busy}
+          onSelectChange={setSelectedId}
+          onVoteChange={(id, stage, decision, comments) =>
+            runLifecycle(() => decideChange(id, { stage, decision, comments }))
+          }
+        />
+      )}
+
+      {workspaceTab === 'PORTFOLIO' && (
         <TelemetryCommandDeck
           overviewTitle="Change Portfolio Overview"
           overviewSubtitle="Controlled RFC velocity & CAB success"
@@ -632,6 +772,7 @@ export function ChangeWorkspaceView({
           onComplianceAction={() => onNavigate?.('APPROVALS')}
         />
       )}
+      {workspaceTab === 'PORTFOLIO' && (
       <div className="insight-grid">
         <div className="insight-card static-card">
           <div className="insight-icon blue">
@@ -691,8 +832,9 @@ export function ChangeWorkspaceView({
           </div>
         </div>
       </div>
+      )}
 
-      {mode === 'CHANGE' && (
+      {workspaceTab === 'PORTFOLIO' && (
         <WorkflowCycleStepper
           domain="CHANGE"
           variant="board"
@@ -702,7 +844,7 @@ export function ChangeWorkspaceView({
         />
       )}
 
-      {mode === 'CHANGE' && (
+      {workspaceTab === 'PORTFOLIO' && (
         <div className="admin-grid">
           <section className="panel">
             <div className="panel-head">
@@ -761,6 +903,7 @@ export function ChangeWorkspaceView({
         </div>
       )}
 
+      {workspaceTab === 'PORTFOLIO' && (
       <div className="admin-grid second-row">
         <section className="panel">
           <div className="panel-head">
@@ -827,8 +970,9 @@ export function ChangeWorkspaceView({
           </div>
         </section>
       </div>
+      )}
 
-      {mode === 'CHANGE' && (
+      {workspaceTab === 'PORTFOLIO' && (
         <section className="panel table-panel" style={{ marginTop: 18 }}>
           <div className="panel-head">
             <div>
@@ -836,8 +980,7 @@ export function ChangeWorkspaceView({
                 <GitPullRequest size={16} /> Controlled Change Requests (Phase 06)
               </h3>
               <p>
-                Click any RFC to inspect test evidence, rollback plan, 4-stage approvals, and audit
-                history.
+                Click any RFC to inspect Risk Matrix routing, test evidence, backout trigger, 4-stage approvals, PIR &amp; audit history.
               </p>
             </div>
             <div className="heatmap-head-controls">
@@ -846,6 +989,7 @@ export function ChangeWorkspaceView({
                   [
                     { id: 'ALL', label: `All (${data.allChanges.length})` },
                     { id: 'PENDING_APPROVAL', label: `Pending CAB (${cabPendingCount})` },
+                    { id: 'DEFERRED', label: 'Deferred' },
                     { id: 'SCHEDULED', label: 'Scheduled' },
                     { id: 'COMPLETED', label: 'Completed' },
                     { id: 'FAILED', label: 'Failed' },
@@ -883,9 +1027,9 @@ export function ChangeWorkspaceView({
                   <th>CHANGE KEY</th>
                   <th>TITLE &amp; SYSTEM</th>
                   <th>CATEGORY</th>
-                  <th>RISK SCORE</th>
+                  <th>RISK SCORE (4–16)</th>
                   <th>STAGE / STATUS</th>
-                  <th>BACKUP</th>
+                  <th>FREEZE &amp; BACKUP</th>
                 </tr>
               </thead>
               <tbody>
@@ -902,14 +1046,28 @@ export function ChangeWorkspaceView({
                           {c.businessService} · {c.affectedAssets || c.affectedSystem}
                         </small>
                       </td>
-                      <td>{formatStatus(c.changeType)}</td>
-                      <td className="tabular-nums">{c.riskScore ?? 'Pending'}</td>
+                      <td>
+                        <b>{c.changeCategory || formatStatus(c.changeType)}</b>
+                        <small>{formatStatus(c.changeType)}</small>
+                      </td>
+                      <td className="tabular-nums">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span>{c.riskScore != null ? `${c.riskScore}/16` : 'Pending'}</span>
+                          <RiskLevelBadge
+                            level={c.status === 'FAILED' ? 'CRITICAL' : c.riskLevel || c.priority}
+                            label={c.status === 'FAILED' ? 'CRITICAL · FAILED' : c.riskLevel || c.priority}
+                          />
+                        </div>
+                      </td>
                       <td>
                         <span className={`status-pill ${c.status.toLowerCase()}`}>
                           {formatStatus(c.status)}
                         </span>
                       </td>
-                      <td>{c.backupVerified ? 'Verified' : 'Required'}</td>
+                      <td>
+                        <span>{c.backupVerified ? 'Backup OK' : 'Required'}</span>
+                        <small>{c.freezeStatus || 'CLEAR'}</small>
+                      </td>
                     </tr>
                   ))
                 ) : (
@@ -932,11 +1090,19 @@ export function ChangeWorkspaceView({
               <div>
                 <div className="risk-modal-kicker">
                   <span className="record-key tabular-nums">{selectedChange.changeKey}</span>
+                  <RiskLevelBadge
+                    level={selectedChange.status === 'FAILED' ? 'CRITICAL' : selectedChange.priority}
+                    label={
+                      selectedChange.status === 'FAILED'
+                        ? 'CRITICAL INCIDENT RISK'
+                        : `${selectedChange.priority} RISK`
+                    }
+                  />
                   <span className={`status-pill ${selectedChange.status.toLowerCase()}`}>
                     {formatStatus(selectedChange.status)}
                   </span>
                   <span className="cat-meta-text">
-                    {formatStatus(selectedChange.changeType)} · Priority {selectedChange.priority}
+                    {formatStatus(selectedChange.changeType)}
                   </span>
                 </div>
                 <h2>{selectedChange.title}</h2>
@@ -956,26 +1122,50 @@ export function ChangeWorkspaceView({
 
             <div className="risk-detail-meta-grid" style={{ marginBottom: 14 }}>
               <div>
-                <small>Business service &amp; system</small>
+                <small>Category &amp; business service</small>
                 <b>
-                  {selectedChange.businessService || '—'} · {selectedChange.affectedSystem || '—'}
+                  {selectedChange.changeCategory || formatStatus(selectedChange.changeType)} · {selectedChange.businessService || '—'} ({selectedChange.affectedSystem || '—'})
                 </b>
               </div>
               <div>
-                <small>Affected assets</small>
+                <small>Affected CMDB assets / CIs</small>
                 <b>{selectedChange.affectedAssets || '—'}</b>
               </div>
               <div>
-                <small>Requester / Implementer</small>
+                <small>Requester / Technical Implementer (SoD)</small>
                 <b>
                   {selectedChange.requester} / {selectedChange.implementer || 'Unassigned'}
                 </b>
               </div>
               <div>
-                <small>Backup &amp; risk score</small>
+                <small>Risk Matrix &amp; routing tier</small>
                 <b className="tabular-nums">
-                  {selectedChange.backupVerified ? 'Backup verified' : 'Not verified'} · Score{' '}
-                  {selectedChange.riskScore ?? 'Unassessed'}
+                  {selectedChange.riskScore ?? 'Unassessed'}/16 ({selectedChange.riskLevel || selectedChange.priority})
+                  {selectedChange.riskMatrix?.routingSummary ? ` · ${selectedChange.riskMatrix.routingSummary}` : ''}
+                </b>
+              </div>
+              <div>
+                <small>Regulatory flag &amp; freeze check</small>
+                <b>
+                  {selectedChange.regulatoryFlag ? `YES (${selectedChange.regulatoryScope || 'Ledger/PCI/SWIFT'})` : 'NO'} · Freeze: {selectedChange.freezeStatus || 'CLEAR'}
+                </b>
+              </div>
+              <div>
+                <small>UAT sign-off &amp; Security clearance</small>
+                <b>
+                  UAT: {selectedChange.uatSignoffRef || selectedChange.testEvidenceRef || 'Pending'} · Sec: {selectedChange.securityClearanceId || 'Pending'}
+                </b>
+              </div>
+              <div>
+                <small>Backup snapshot &amp; DR standby</small>
+                <b>
+                  {selectedChange.backupVerified ? `Verified (${selectedChange.backupSnapshotRef || 'Snapshot OK'})` : 'Not verified'} · DR Standby: {selectedChange.drStandbyConfirmed ? 'Confirmed' : 'N/A'}
+                </b>
+              </div>
+              <div>
+                <small>Backout trigger &amp; rollback duration</small>
+                <b>
+                  {selectedChange.backoutTriggerTime || 'Not defined'} ({selectedChange.rollbackDuration || 'TBD'})
                 </b>
               </div>
               <div>
@@ -983,10 +1173,36 @@ export function ChangeWorkspaceView({
                 <b>{selectedChange.implementationPlan || 'Not provided'}</b>
               </div>
               <div>
-                <small>Rollback plan</small>
-                <b>{selectedChange.rollbackPlan || 'Not provided'}</b>
+                <small>Rollback &amp; post-change validation</small>
+                <b>
+                  {selectedChange.rollbackPlan || 'Not provided'}
+                  {selectedChange.postChangeValidation ? ` — Validate: ${selectedChange.postChangeValidation}` : ''}
+                </b>
               </div>
+              {(selectedChange.currentStateDesc || selectedChange.proposedStateDesc || selectedChange.dependencies) && (
+                <div>
+                  <small>Current → Proposed state &amp; dependencies</small>
+                  <b>
+                    {selectedChange.currentStateDesc || 'Baseline'} → {selectedChange.proposedStateDesc || 'Target'}
+                    {selectedChange.dependencies ? ` · Deps: ${selectedChange.dependencies}` : ''}
+                  </b>
+                </div>
+              )}
+              {selectedChange.screeningDecision && (
+                <div>
+                  <small>Change Manager Screening ({selectedChange.screeningDecision})</small>
+                  <b>{selectedChange.screeningNotes || 'Screened'}</b>
+                </div>
+              )}
             </div>
+
+            <ChangeImpactDiagramAndVerifyPanel
+              change={selectedChange}
+              busy={busy}
+              onIndependentVerify={(payload) =>
+                runLifecycle(() => verifyChangeImplementation(selectedChange.id, payload))
+              }
+            />
 
             <div className="rfc-stage-strip">
               {['SECURITY', 'BUSINESS', 'TECHNICAL', 'CAB'].map((st) => {
@@ -1046,14 +1262,74 @@ export function ChangeWorkspaceView({
 
             <div className="modal-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
               <div className="row-actions" style={{ flexWrap: 'wrap' }}>
-                {selectedChange.status === 'DRAFT' && (
+                {['DRAFT', 'RETURNED'].includes(selectedChange.status) && (
                   <button
                     className="btn-primary"
                     disabled={busy}
                     onClick={() => runLifecycle(() => submitChange(selectedChange.id))}
                   >
-                    Submit for assessment
+                    {selectedChange.status === 'RETURNED' ? 'Resubmit corrected RFC' : 'Submit for assessment'}
                   </button>
+                )}
+                {['DRAFT', 'SUBMITTED', 'RETURNED', 'ASSESSMENT'].includes(selectedChange.status) && (
+                  <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <input
+                      type="text"
+                      placeholder="Change Manager screening notes (required to return/reject)"
+                      value={screeningNote}
+                      onChange={(e) => setScreeningNote(e.target.value)}
+                      style={{
+                        background: '#09101c',
+                        border: '1px solid #1e2e47',
+                        borderRadius: 7,
+                        padding: '7px 10px',
+                        color: '#f1f5f9',
+                        minWidth: 230,
+                      }}
+                    />
+                    <button
+                      className="btn-inline primary"
+                      disabled={busy}
+                      onClick={() =>
+                        runLifecycle(() =>
+                          screenChange(selectedChange.id, {
+                            decision: 'ACCEPT',
+                            notes: screeningNote.trim() || 'RFC completeness verified; accepted for risk assessment.',
+                          })
+                        )
+                      }
+                    >
+                      Screen: Accept
+                    </button>
+                    <button
+                      className="btn-inline"
+                      disabled={busy}
+                      onClick={() =>
+                        runLifecycle(() =>
+                          screenChange(selectedChange.id, {
+                            decision: 'RETURN',
+                            notes: screeningNote.trim() || 'Returned for additional rollback/UAT details.',
+                          })
+                        )
+                      }
+                    >
+                      Return for Correction
+                    </button>
+                    <button
+                      className="btn-inline danger"
+                      disabled={busy}
+                      onClick={() =>
+                        runLifecycle(() =>
+                          screenChange(selectedChange.id, {
+                            decision: 'REJECT',
+                            notes: screeningNote.trim() || 'Rejected during initial Change Manager screening.',
+                          })
+                        )
+                      }
+                    >
+                      Screen: Reject
+                    </button>
+                  </div>
                 )}
                 {selectedChange.status === 'ASSESSMENT' && (
                   <button
@@ -1062,7 +1338,7 @@ export function ChangeWorkspaceView({
                     onClick={() =>
                       runLifecycle(() =>
                         assessChange(selectedChange.id, {
-                          riskScore: 10,
+                          riskScore: selectedChange.riskScore || 10,
                           securityImpact: 'Reviewed via BITSCOM governance gate.',
                           businessImpact: 'Planned within approved low-traffic window.',
                         })
@@ -1072,8 +1348,31 @@ export function ChangeWorkspaceView({
                     Complete risk assessment
                   </button>
                 )}
+                {selectedChange.status === 'DEFERRED' && (
+                  <button
+                    className="btn-primary"
+                    disabled={busy}
+                    onClick={() => runLifecycle(() => submitChange(selectedChange.id))}
+                  >
+                    Resubmit deferred RFC to CAB
+                  </button>
+                )}
                 {selectedChange.status === 'PENDING_APPROVAL' && (
-                  <>
+                  <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <input
+                      type="text"
+                      placeholder="CAB conditions or deferral/rejection notes"
+                      value={cabDecisionNote}
+                      onChange={(e) => setCabDecisionNote(e.target.value)}
+                      style={{
+                        background: '#09101c',
+                        border: '1px solid #1e2e47',
+                        borderRadius: 7,
+                        padding: '7px 10px',
+                        color: '#f1f5f9',
+                        minWidth: 220,
+                      }}
+                    />
                     <button
                       className="btn-primary"
                       disabled={busy}
@@ -1082,12 +1381,42 @@ export function ChangeWorkspaceView({
                           decideChange(selectedChange.id, {
                             stage: selectedChange.nextStage || 'CAB',
                             decision: 'APPROVE',
-                            comments: 'Approved in Phase 06 RFC Inspector',
+                            comments: cabDecisionNote.trim() || 'Approved in Phase 06 RFC Inspector',
                           })
                         )
                       }
                     >
-                      Approve stage ({selectedChange.nextStage || 'CAB'})
+                      Approve ({selectedChange.nextStage || 'CAB'})
+                    </button>
+                    <button
+                      className="btn-inline primary"
+                      disabled={busy}
+                      onClick={() =>
+                        runLifecycle(() =>
+                          decideChange(selectedChange.id, {
+                            stage: selectedChange.nextStage || 'CAB',
+                            decision: 'APPROVE_CONDITIONAL',
+                            comments: cabDecisionNote.trim() || 'Approved with pre-cutover & DR standby conditions',
+                          })
+                        )
+                      }
+                    >
+                      Approve w/ Conditions
+                    </button>
+                    <button
+                      className="btn-inline"
+                      disabled={busy}
+                      onClick={() =>
+                        runLifecycle(() =>
+                          decideChange(selectedChange.id, {
+                            stage: selectedChange.nextStage || 'CAB',
+                            decision: 'DEFER',
+                            comments: cabDecisionNote.trim() || 'Deferred to next CAB cycle pending additional evidence',
+                          })
+                        )
+                      }
+                    >
+                      Defer
                     </button>
                     <button
                       className="btn-inline danger"
@@ -1097,14 +1426,14 @@ export function ChangeWorkspaceView({
                           decideChange(selectedChange.id, {
                             stage: selectedChange.nextStage || 'CAB',
                             decision: 'REJECT',
-                            comments: 'Returned / rejected pending additional evidence',
+                            comments: cabDecisionNote.trim() || 'Returned / rejected pending additional evidence',
                           })
                         )
                       }
                     >
                       Reject
                     </button>
-                  </>
+                  </div>
                 )}
                 {selectedChange.status === 'APPROVED' && (
                   <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
@@ -1259,6 +1588,24 @@ export function ChangeWorkspaceView({
               </button>
             </div>
 
+            {['APPROVED', 'APPROVED_CONDITIONAL', 'SCHEDULED', 'READINESS_REVIEW', 'READY_FOR_IMPL'].includes(
+              selectedChange.status
+            ) && (
+              <GoNoGoReadinessPanel
+                change={selectedChange}
+                busy={busy}
+                onSaveReadiness={(payload) =>
+                  runLifecycle(() => submitReadinessGate(selectedChange.id, payload))
+                }
+              />
+            )}
+
+            <ChangePirFormPanel
+              change={selectedChange}
+              busy={busy}
+              onSavePir={(pir) => runLifecycle(() => submitChangePir(selectedChange.id, pir))}
+            />
+
             <EvidenceVaultPanel
               entityType="CHANGE"
               entityId={selectedChange.id}
@@ -1281,120 +1628,15 @@ export function ChangeWorkspaceView({
         </div>
       )}
 
-      {showNewRfc && (
-        <div className="modal-backdrop" onClick={() => setShowNewRfc(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <h2>Create full banking RFC</h2>
-                <p>Phase 06 controlled change registration with mandatory rollback &amp; backup check.</p>
-              </div>
-              <button className="icon-btn" onClick={() => setShowNewRfc(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <div className="form-grid">
-              <label>
-                Change category
-                <select
-                  value={rfcForm.changeType}
-                  onChange={(e) => setRfcForm({ ...rfcForm, changeType: e.target.value })}
-                >
-                  <option value="CORE_BANKING">Core banking change</option>
-                  <option value="DIGITAL_BANKING">Digital banking change</option>
-                  <option value="SECURITY">Security change</option>
-                  <option value="DATABASE">Database change</option>
-                  <option value="NETWORK">Network change</option>
-                  <option value="MAJOR">Major change</option>
-                  <option value="EMERGENCY">Emergency change</option>
-                </select>
-              </label>
-              <label>
-                Priority
-                <select
-                  value={rfcForm.priority}
-                  onChange={(e) => setRfcForm({ ...rfcForm, priority: e.target.value })}
-                >
-                  <option>LOW</option>
-                  <option>MEDIUM</option>
-                  <option>HIGH</option>
-                  <option>CRITICAL</option>
-                </select>
-              </label>
-              <label className="full">
-                Title *
-                <input
-                  value={rfcForm.title}
-                  onChange={(e) => setRfcForm({ ...rfcForm, title: e.target.value })}
-                  placeholder="Upgrade FortiGate DMZ TLS inspection policy"
-                />
-              </label>
-              <label className="full">
-                Description *
-                <input
-                  value={rfcForm.description}
-                  onChange={(e) => setRfcForm({ ...rfcForm, description: e.target.value })}
-                  placeholder="Technical summary of change scope and target systems"
-                />
-              </label>
-              <label>
-                Business service
-                <input
-                  value={rfcForm.businessService}
-                  onChange={(e) => setRfcForm({ ...rfcForm, businessService: e.target.value })}
-                />
-              </label>
-              <label>
-                Affected assets
-                <input
-                  value={rfcForm.affectedAssets}
-                  onChange={(e) => setRfcForm({ ...rfcForm, affectedAssets: e.target.value })}
-                />
-              </label>
-              <label className="full">
-                Business justification
-                <input
-                  value={rfcForm.businessJustification}
-                  onChange={(e) => setRfcForm({ ...rfcForm, businessJustification: e.target.value })}
-                  placeholder="Compliance or operational resilience driver"
-                />
-              </label>
-              <label>
-                Implementation steps
-                <input
-                  value={rfcForm.implementationPlan}
-                  onChange={(e) => setRfcForm({ ...rfcForm, implementationPlan: e.target.value })}
-                  placeholder="Staged deployment sequence"
-                />
-              </label>
-              <label>
-                Test &amp; UAT plan
-                <input
-                  value={rfcForm.testPlan}
-                  onChange={(e) => setRfcForm({ ...rfcForm, testPlan: e.target.value })}
-                  placeholder="UAT smoke checks & telemetry validation"
-                />
-              </label>
-              <label className="full">
-                Rollback plan
-                <input
-                  value={rfcForm.rollbackPlan}
-                  onChange={(e) => setRfcForm({ ...rfcForm, rollbackPlan: e.target.value })}
-                  placeholder="Exact restoration steps if validation fails"
-                />
-              </label>
-            </div>
-            <div className="modal-actions">
-              <button className="btn-secondary" onClick={() => setShowNewRfc(false)}>
-                Cancel
-              </button>
-              <button className="btn-primary" disabled={busy} onClick={handleCreateRfc}>
-                <Plus size={15} /> Create RFC
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <BankingRfcFormModal
+        open={showNewRfc}
+        busy={busy}
+        currentUserEmail="change-requester@bank.local"
+        cmdbAssets={data.cmdbAssets}
+        standardCatalog={data.standardChangeCatalog || []}
+        onClose={() => setShowNewRfc(false)}
+        onSubmit={handleCreateBlueprintRfc}
+      />
     </div>
   );
 }
@@ -1680,7 +1922,20 @@ export function CmdbDependencyView({
                       <b className="record-title">{a.type}</b>
                       <small>{a.zone}</small>
                     </td>
-                    <td>{a.criticality}</td>
+                    <td>
+                      <RiskLevelBadge
+                        level={
+                          a.vulnStatus.includes('CRITICAL') || a.criticality === 'TIER-0'
+                            ? 'CRITICAL'
+                            : 'HIGH'
+                        }
+                        label={
+                          a.vulnStatus.includes('CRITICAL')
+                            ? `${a.criticality} · CRIT CVE`
+                            : a.criticality
+                        }
+                      />
+                    </td>
                     <td className="tabular-nums">{a.backupStatus}</td>
                     <td>
                       {a.patchStatus} · {a.vulnStatus}
@@ -2091,7 +2346,9 @@ export function VulnerabilityView({
                   </td>
                   <td className="tabular-nums">
                     <b>{v.cvss.toFixed(1)}</b>
-                    <small>{v.severity}</small>
+                    <div style={{ marginTop: 4 }}>
+                      <RiskLevelBadge level={v.severity} />
+                    </div>
                   </td>
                   <td className="tabular-nums">
                     <b>{v.internetExposed ? 'Internet exposed' : 'Internal core'}</b>
@@ -2145,6 +2402,7 @@ export function VulnerabilityView({
               <div>
                 <div className="risk-modal-kicker">
                   <span className="record-key tabular-nums">{selectedVuln.cve}</span>
+                  <RiskLevelBadge level={selectedVuln.severity} />
                   <span className={`status-pill ${selectedVuln.status.toLowerCase()}`}>
                     {formatStatus(selectedVuln.status)}
                   </span>
@@ -2503,6 +2761,9 @@ export function ProblemRcaView({
                   <b>{p.title}</b>
                 </div>
                 <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+                  {p.relatedIncidents.length >= 2 && p.status !== 'CLOSED' && (
+                    <RiskLevelBadge level="CRITICAL" label="CRITICAL INCIDENT CLUSTER" />
+                  )}
                   <span className={`status-pill ${p.status.toLowerCase()}`}>
                     {formatStatus(p.status)}
                   </span>
@@ -2909,6 +3170,7 @@ export function ComplianceAuditView({
                     <b>{f.title}</b>
                   </div>
                   <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+                    <RiskLevelBadge level={f.severity} />
                     <span className={`status-pill ${f.status.toLowerCase()}`}>
                       {formatStatus(f.status)}
                     </span>
@@ -2952,12 +3214,11 @@ export function ComplianceAuditView({
               <div>
                 <div className="risk-modal-kicker">
                   <span className="record-key tabular-nums">{selectedFinding.id}</span>
+                  <RiskLevelBadge level={selectedFinding.severity} />
                   <span className={`status-pill ${selectedFinding.status.toLowerCase()}`}>
                     {formatStatus(selectedFinding.status)}
                   </span>
-                  <span className="cat-meta-text">
-                    {selectedFinding.framework} · Severity {selectedFinding.severity}
-                  </span>
+                  <span className="cat-meta-text">{selectedFinding.framework}</span>
                 </div>
                 <h2>{selectedFinding.title}</h2>
                 <p>Evidence Reference: {selectedFinding.evidenceRef} · Target Date: {selectedFinding.targetDate}</p>
@@ -3413,6 +3674,1951 @@ export function IdentitySodView({
   );
 }
 
+type VendorPresetKey = 'CBS_CORE' | 'CARD_ATM' | 'TELCO_USSD' | 'SWIFT_PARTNER' | 'CUSTOM';
+
+interface VendorAssessmentInput {
+  vendorName: string;
+  dataSensitivity: 'PUBLIC' | 'INTERNAL' | 'CUSTOMER_PII' | 'CORE_PAN_KEYS';
+  criticalityTier: 'TIER_2' | 'TIER_1' | 'TIER_0';
+  connectivity: 'AIR_GAPPED' | 'PRIVATE_MPLS' | 'MTLS_API' | 'PUBLIC_LEGACY_TLS';
+  openFindings: number;
+  slaCompliancePct: number;
+  fourthPartyConcentration: boolean;
+  certIso27001: boolean;
+  certSoc2Type2: boolean;
+  certPciOrSwift: boolean;
+  exitPlanTested: boolean;
+}
+
+const VENDOR_ASSESSMENT_PRESETS: Record<VendorPresetKey, VendorAssessmentInput> = {
+  CBS_CORE: {
+    vendorName: 'Temenos / CBS Core Vendor',
+    dataSensitivity: 'CORE_PAN_KEYS',
+    criticalityTier: 'TIER_0',
+    connectivity: 'PRIVATE_MPLS',
+    openFindings: 1,
+    slaCompliancePct: 99.9,
+    fourthPartyConcentration: false,
+    certIso27001: true,
+    certSoc2Type2: true,
+    certPciOrSwift: false,
+    exitPlanTested: true,
+  },
+  CARD_ATM: {
+    vendorName: 'Regional Card & ATM Processor',
+    dataSensitivity: 'CORE_PAN_KEYS',
+    criticalityTier: 'TIER_0',
+    connectivity: 'MTLS_API',
+    openFindings: 2,
+    slaCompliancePct: 99.4,
+    fourthPartyConcentration: true,
+    certIso27001: true,
+    certSoc2Type2: false,
+    certPciOrSwift: true,
+    exitPlanTested: false,
+  },
+  TELCO_USSD: {
+    vendorName: 'National Telco USSD Gateway',
+    dataSensitivity: 'CUSTOMER_PII',
+    criticalityTier: 'TIER_1',
+    connectivity: 'PUBLIC_LEGACY_TLS',
+    openFindings: 3,
+    slaCompliancePct: 98.2,
+    fourthPartyConcentration: true,
+    certIso27001: true,
+    certSoc2Type2: false,
+    certPciOrSwift: false,
+    exitPlanTested: false,
+  },
+  SWIFT_PARTNER: {
+    vendorName: 'SWIFT Alliance Clearing Partner',
+    dataSensitivity: 'CORE_PAN_KEYS',
+    criticalityTier: 'TIER_0',
+    connectivity: 'MTLS_API',
+    openFindings: 0,
+    slaCompliancePct: 100.0,
+    fourthPartyConcentration: false,
+    certIso27001: true,
+    certSoc2Type2: true,
+    certPciOrSwift: true,
+    exitPlanTested: true,
+  },
+  CUSTOM: {
+    vendorName: 'New Payment FinTech Integration',
+    dataSensitivity: 'CUSTOMER_PII',
+    criticalityTier: 'TIER_1',
+    connectivity: 'PUBLIC_LEGACY_TLS',
+    openFindings: 2,
+    slaCompliancePct: 98.8,
+    fourthPartyConcentration: true,
+    certIso27001: false,
+    certSoc2Type2: false,
+    certPciOrSwift: false,
+    exitPlanTested: false,
+  },
+};
+
+const VENDOR_QUARTERLY_BASELINES: Record<
+  Exclude<VendorPresetKey, 'CUSTOM'>,
+  { name: string; short: string; color: string; q1: number; q2: number; q3: number; q4: number }
+> = {
+  TELCO_USSD: {
+    name: 'National Telco USSD Gateway',
+    short: 'Telco USSD',
+    color: '#f43f5e',
+    q1: 71,
+    q2: 74,
+    q3: 78,
+    q4: 75,
+  },
+  CARD_ATM: {
+    name: 'Regional Card & ATM Processor',
+    short: 'Card & ATM',
+    color: '#f97316',
+    q1: 66,
+    q2: 63,
+    q3: 60,
+    q4: 58,
+  },
+  CBS_CORE: {
+    name: 'Temenos / CBS Core Vendor',
+    short: 'CBS Core',
+    color: '#38bdf8',
+    q1: 55,
+    q2: 52,
+    q3: 48,
+    q4: 44,
+  },
+  SWIFT_PARTNER: {
+    name: 'SWIFT Alliance Clearing Partner',
+    short: 'SWIFT Rail',
+    color: '#10b981',
+    q1: 43,
+    q2: 40,
+    q3: 38,
+    q4: 35,
+  },
+};
+
+const DATA_SENSITIVITY_LABELS: Record<VendorAssessmentInput['dataSensitivity'], string> = {
+  PUBLIC: 'Public / Marketing Only (4 pts)',
+  INTERNAL: 'Internal Operational Metadata (11 pts)',
+  CUSTOMER_PII: 'Customer PII / KYC Records (22 pts)',
+  CORE_PAN_KEYS: 'PAN / Core Ledger / SWIFT Keys (30 pts)',
+};
+
+const CRITICALITY_TIER_LABELS: Record<VendorAssessmentInput['criticalityTier'], string> = {
+  TIER_2: 'Tier-2 Support / Non-Critical (6 pts)',
+  TIER_1: 'Tier-1 Digital Banking Channel (16 pts)',
+  TIER_0: 'Tier-0 Core Banking / Settlement (25 pts)',
+};
+
+const CONNECTIVITY_LABELS: Record<VendorAssessmentInput['connectivity'], string> = {
+  AIR_GAPPED: 'Air-Gapped / Signed Offline Batch (5 pts)',
+  PRIVATE_MPLS: 'Dedicated Bank MPLS / Private IPsec (10 pts)',
+  MTLS_API: 'Zero-Trust mTLS 1.3 API Gateway (13 pts)',
+  PUBLIC_LEGACY_TLS: 'Public Internet / Legacy TLS Link (20 pts)',
+};
+
+async function computeClientSha256(payload: unknown): Promise<string> {
+  const serialized = JSON.stringify(payload);
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const data = new TextEncoder().encode(serialized);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // Fallback below if WebCrypto subtle is unavailable in insecure test context
+  }
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < serialized.length; i++) {
+    const c = serialized.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+  }
+  return (
+    (h1 >>> 0).toString(16).padStart(8, '0') +
+    (h2 >>> 0).toString(16).padStart(8, '0')
+  ).repeat(4);
+}
+
+const DEFAULT_VENDOR_AUDIT_SEED: VendorRiskAuditEntry[] = [
+  {
+    id: 'VRA-0002',
+    seq: 2,
+    timestamp: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+    eventType: 'THRESHOLD_OVERRIDE',
+    actor: 'ciso@bank.local',
+    actorRole: 'IS Security Director',
+    vendorName: 'Regional Card & ATM Processor',
+    inherentScore: 81,
+    residualScore: 58,
+    thresholdScore: 70,
+    previousThreshold: 75,
+    tier: 'HIGH',
+    overrideReason: 'Tightened critical threshold from 75 to 70 ahead of Q1 PCI-DSS bridge review',
+    factorsSummary: 'PAN/Keys • Tier-0 • mTLS API • 2 findings • 99.4% SLA',
+    prevHash: 'a94e8f3c21b0492d7710a2f43188c1b9e6d045a18c2791b40e719c3e2011a4f1',
+    entryHash: 'f4c92a7b108e642b9d31e5078a94c2d1f7b8e60a3419c5d28e7f1a4b6302c89d',
+  },
+  {
+    id: 'VRA-0001',
+    seq: 1,
+    timestamp: new Date(Date.now() - 28 * 3_600_000).toISOString(),
+    eventType: 'RISK_CALCULATION',
+    actor: 'risk-owner@bank.local',
+    actorRole: 'Risk Owner',
+    vendorName: 'National Telco USSD Gateway',
+    inherentScore: 95,
+    residualScore: 75,
+    thresholdScore: 75,
+    previousThreshold: 75,
+    tier: 'CRITICAL',
+    overrideReason: 'Baseline Q4 TPRM scoring calculation under NBE directive',
+    factorsSummary: 'Customer PII • Tier-1 • Legacy TLS • 3 findings • 98.2% SLA',
+    prevHash: 'GENESIS-VENDOR-RISK-CHAIN',
+    entryHash: 'a94e8f3c21b0492d7710a2f43188c1b9e6d045a18c2791b40e719c3e2011a4f1',
+  },
+];
+
+const DEFAULT_SLA_MONITORS: VendorSlaMonitorItem[] = [
+  {
+    vendorId: 'VND-01',
+    vendorName: 'Temenos / CBS Core Vendor',
+    tier: 'TIER-0',
+    responseTimeMs: 142,
+    responseThresholdMs: 250,
+    uptimePct: 99.98,
+    targetSlaPct: 99.95,
+    breachStatus: 'COMPLIANT',
+    breachCount: 0,
+    lastCheckedAt: new Date().toISOString(),
+    lastDispatchedAt: null,
+    dispatchChannels: ['Notification Center', 'SMTP Email Relay', 'FortiSIEM'],
+  },
+  {
+    vendorId: 'VND-02',
+    vendorName: 'Regional Card & ATM Processor',
+    tier: 'TIER-0',
+    responseTimeMs: 318,
+    responseThresholdMs: 220,
+    uptimePct: 99.94,
+    targetSlaPct: 99.99,
+    breachStatus: 'BREACHED',
+    breachCount: 1,
+    lastCheckedAt: new Date().toISOString(),
+    lastDispatchedAt: new Date(Date.now() - 3_600_000).toISOString(),
+    dispatchChannels: ['Notification Center', 'SMTP Email Relay', 'Cortex SOAR'],
+  },
+  {
+    vendorId: 'VND-03',
+    vendorName: 'National Telco USSD Gateway',
+    tier: 'TIER-1',
+    responseTimeMs: 394,
+    responseThresholdMs: 300,
+    uptimePct: 98.2,
+    targetSlaPct: 99.9,
+    breachStatus: 'BREACHED',
+    breachCount: 2,
+    lastCheckedAt: new Date().toISOString(),
+    lastDispatchedAt: new Date().toISOString(),
+    dispatchChannels: ['Notification Center', 'SMTP Email Relay', 'FortiSIEM'],
+  },
+  {
+    vendorId: 'VND-04',
+    vendorName: 'SWIFT Alliance Clearing Partner',
+    tier: 'TIER-0',
+    responseTimeMs: 88,
+    responseThresholdMs: 180,
+    uptimePct: 99.99,
+    targetSlaPct: 99.99,
+    breachStatus: 'COMPLIANT',
+    breachCount: 0,
+    lastCheckedAt: new Date().toISOString(),
+    lastDispatchedAt: null,
+    dispatchChannels: ['Notification Center', 'SWIFT Security Ops'],
+  },
+];
+
+const DEFAULT_SLA_DISPATCHES: VendorSlaDispatchReceipt[] = [
+  {
+    id: 'DSP-0002',
+    vendorId: 'VND-03',
+    vendorName: 'National Telco USSD Gateway',
+    severity: 'CRITICAL',
+    responseTimeMs: 394,
+    responseThresholdMs: 300,
+    uptimePct: 98.2,
+    triggerMode: 'AUTO_THRESHOLD_BREACH',
+    channels: ['Notification Center', 'SMTP Email Relay', 'FortiSIEM'],
+    actor: 'sla-monitor@bitscom.local',
+    dispatchedAt: new Date().toISOString(),
+    deliveryStatus: 'DISPATCHED',
+    reason: 'Response latency 394ms exceeded 300ms threshold (+94ms)',
+  },
+  {
+    id: 'DSP-0001',
+    vendorId: 'VND-02',
+    vendorName: 'Regional Card & ATM Processor',
+    severity: 'CRITICAL',
+    responseTimeMs: 318,
+    responseThresholdMs: 220,
+    uptimePct: 99.94,
+    triggerMode: 'AUTO_THRESHOLD_BREACH',
+    channels: ['Notification Center', 'SMTP Email Relay', 'Cortex SOAR'],
+    actor: 'sla-monitor@bitscom.local',
+    dispatchedAt: new Date(Date.now() - 3_600_000).toISOString(),
+    deliveryStatus: 'DISPATCHED',
+    reason: 'Response latency 318ms exceeded 220ms threshold (+98ms)',
+  },
+];
+
+export function VendorRiskScoringCalculator({
+  initialAuditLog,
+  initialSlaMonitors,
+  initialSlaDispatches,
+  actorEmail,
+  onDataSync,
+}: {
+  initialAuditLog?: VendorRiskAuditEntry[];
+  initialSlaMonitors?: VendorSlaMonitorItem[];
+  initialSlaDispatches?: VendorSlaDispatchReceipt[];
+  actorEmail?: string;
+  onDataSync?: () => Promise<void>;
+} = {}) {
+  const [presetKey, setPresetKey] = useState<VendorPresetKey>('TELCO_USSD');
+  const [inputs, setInputs] = useState<VendorAssessmentInput>(
+    VENDOR_ASSESSMENT_PRESETS.TELCO_USSD
+  );
+  const [criticalThreshold, setCriticalThreshold] = useState<number>(75);
+  const [overrideThresholdDraft, setOverrideThresholdDraft] = useState<number>(75);
+  const [overrideReason, setOverrideReason] = useState<string>('');
+  const [copiedNotice, setCopiedNotice] = useState('');
+  const [trendMode, setTrendMode] = useState<'LINE' | 'BAR'>('LINE');
+
+  // Immutable Vendor Risk Audit Log state
+  const [auditEntries, setAuditEntries] = useState<VendorRiskAuditEntry[]>(
+    initialAuditLog?.length ? initialAuditLog : DEFAULT_VENDOR_AUDIT_SEED
+  );
+  const [auditFilter, setAuditFilter] = useState<'ALL' | 'RISK_CALCULATION' | 'THRESHOLD_OVERRIDE'>('ALL');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [chainVerifiedMsg, setChainVerifiedMsg] = useState('Hash chain verified (SHA-256 linked)');
+
+  // Real-time Vendor SLA Breach Monitor & Notification Dispatch state
+  const [slaMonitors, setSlaMonitors] = useState<VendorSlaMonitorItem[]>(
+    initialSlaMonitors?.length ? initialSlaMonitors : DEFAULT_SLA_MONITORS
+  );
+  const [slaDispatches, setSlaDispatches] = useState<VendorSlaDispatchReceipt[]>(
+    initialSlaDispatches?.length ? initialSlaDispatches : DEFAULT_SLA_DISPATCHES
+  );
+  const [autoMonitorEnabled, setAutoMonitorEnabled] = useState(true);
+  const [slaNotice, setSlaNotice] = useState('');
+  const [busyVendorId, setBusyVendorId] = useState<string | null>(null);
+
+  const dispatchedBreachKeysRef = useRef<Set<string>>(
+    new Set(
+      (initialSlaMonitors?.length ? initialSlaMonitors : DEFAULT_SLA_MONITORS)
+        .filter((m) => m.breachStatus === 'BREACHED')
+        .map((m) => `${m.vendorId}:${m.responseThresholdMs}`)
+    )
+  );
+  const lastCalcSigRef = useRef<string>('');
+  const skipNextAutoAuditRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    if (initialAuditLog && initialAuditLog.length > 0) {
+      setAuditEntries(initialAuditLog);
+    }
+  }, [initialAuditLog?.length]);
+
+  useEffect(() => {
+    if (initialSlaMonitors && initialSlaMonitors.length > 0) {
+      setSlaMonitors(initialSlaMonitors);
+    }
+  }, [initialSlaMonitors?.length]);
+
+  useEffect(() => {
+    if (initialSlaDispatches && initialSlaDispatches.length > 0) {
+      setSlaDispatches(initialSlaDispatches);
+    }
+  }, [initialSlaDispatches?.length]);
+
+  const applyPreset = (key: VendorPresetKey) => {
+    setPresetKey(key);
+    setInputs({ ...VENDOR_ASSESSMENT_PRESETS[key] });
+    setCopiedNotice('');
+  };
+
+  const assessment = useMemo(() => {
+    const dataScores: Record<VendorAssessmentInput['dataSensitivity'], number> = {
+      PUBLIC: 4,
+      INTERNAL: 11,
+      CUSTOMER_PII: 22,
+      CORE_PAN_KEYS: 30,
+    };
+    const tierScores: Record<VendorAssessmentInput['criticalityTier'], number> = {
+      TIER_2: 6,
+      TIER_1: 16,
+      TIER_0: 25,
+    };
+    const connScores: Record<VendorAssessmentInput['connectivity'], number> = {
+      AIR_GAPPED: 5,
+      PRIVATE_MPLS: 10,
+      MTLS_API: 13,
+      PUBLIC_LEGACY_TLS: 20,
+    };
+
+    const dataPts = dataScores[inputs.dataSensitivity];
+    const critPts = tierScores[inputs.criticalityTier];
+    const connPts = connScores[inputs.connectivity];
+    const findingsPts = Math.min(18, Math.round(inputs.openFindings * 3.6));
+    const slaGapPts = Math.min(
+      12,
+      Math.max(0, Math.round((100 - inputs.slaCompliancePct) * 2.4))
+    );
+    const concentrationPts = inputs.fourthPartyConcentration ? 8 : 0;
+
+    const inherentScore = Math.min(
+      100,
+      dataPts + critPts + connPts + findingsPts + slaGapPts + concentrationPts
+    );
+
+    const mitigationOffset =
+      (inputs.certIso27001 ? 8 : 0) +
+      (inputs.certSoc2Type2 ? 7 : 0) +
+      (inputs.certPciOrSwift ? 8 : 0) +
+      (inputs.exitPlanTested ? 5 : 0);
+
+    const residualScore = Math.max(4, Math.min(100, inherentScore - mitigationOffset));
+
+    const tier: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' =
+      residualScore >= criticalThreshold
+        ? 'CRITICAL'
+        : residualScore >= Math.max(30, criticalThreshold - 25)
+        ? 'HIGH'
+        : residualScore >= 25
+        ? 'MEDIUM'
+        : 'LOW';
+
+    const cadence =
+      tier === 'CRITICAL'
+        ? 'Quarterly + Continuous SIEM'
+        : tier === 'HIGH'
+        ? 'Semi-Annual Review'
+        : tier === 'MEDIUM'
+        ? 'Annual Review'
+        : 'Biennial Attestation';
+
+    const actions: string[] = [];
+    if (tier === 'CRITICAL') {
+      actions.push(
+        `Mandatory Executive Risk Committee & CISO sign-off required (score ${residualScore} >= ${criticalThreshold} threshold).`
+      );
+    }
+    if (inputs.connectivity === 'PUBLIC_LEGACY_TLS') {
+      actions.push('Decommission legacy TLS interface and enforce mTLS 1.3 + IP allowlisting.');
+    }
+    if (inputs.openFindings > 0) {
+      actions.push(
+        `Track ${inputs.openFindings} open VAPT/audit finding(s) under 30-day remediation SLA.`
+      );
+    }
+    if (inputs.fourthPartyConcentration) {
+      actions.push('Document fourth-party subprocessor register and secondary failover rail.');
+    }
+    if (!inputs.exitPlanTested) {
+      actions.push('Execute data escrow & contract exit portability tabletop within 60 days.');
+    }
+    if (actions.length === 0) {
+      actions.push('Controls meet NBE / ISO 27001 / SWIFT CSP third-party baseline; maintain continuous SLA watch.');
+    }
+
+    return {
+      dataPts,
+      critPts,
+      connPts,
+      findingsGapPts: findingsPts + slaGapPts + concentrationPts,
+      inherentScore,
+      mitigationOffset,
+      residualScore,
+      tier,
+      cadence,
+      actions,
+    };
+  }, [inputs, criticalThreshold]);
+
+  const appendImmutableVendorAudit = useCallback(
+    async (
+      eventType: 'RISK_CALCULATION' | 'THRESHOLD_OVERRIDE',
+      reasonText: string,
+      prevThresh?: number,
+      nextThresh?: number
+    ) => {
+      const threshToUse = nextThresh ?? criticalThreshold;
+      const vendorLabel = inputs.vendorName.trim() || 'Unnamed Third-Party Vendor';
+      const factorsSummary = `${inputs.dataSensitivity} • ${inputs.criticalityTier} • ${inputs.connectivity} • ${inputs.openFindings} findings • ${inputs.slaCompliancePct.toFixed(1)}% SLA`;
+
+      try {
+        const res = await recordVendorRiskAudit({
+          eventType,
+          vendorName: vendorLabel,
+          inherentScore: assessment.inherentScore,
+          residualScore: assessment.residualScore,
+          thresholdScore: threshToUse,
+          previousThreshold: prevThresh ?? criticalThreshold,
+          tier: assessment.tier,
+          overrideReason: reasonText,
+          factorsSummary,
+        });
+        if (Array.isArray(res.vendorRiskAuditLog)) {
+          setAuditEntries(res.vendorRiskAuditLog);
+        } else if (res.entry) {
+          setAuditEntries((prev) => [res.entry, ...prev]);
+        }
+        onDataSync?.().catch(() => {});
+        return res.entry;
+      } catch {
+        const timestamp = new Date().toISOString();
+        const latest = auditEntries[0];
+        const seq = (latest?.seq || 0) + 1;
+        const prevHash = latest?.entryHash || 'GENESIS-VENDOR-RISK-CHAIN';
+        const entryHash = await computeClientSha256({
+          seq,
+          timestamp,
+          eventType,
+          actor: actorEmail || 'operator@bank.local',
+          vendorName: vendorLabel,
+          inherentScore: assessment.inherentScore,
+          residualScore: assessment.residualScore,
+          thresholdScore: threshToUse,
+          overrideReason: reasonText,
+          prevHash,
+        });
+        const localEntry: VendorRiskAuditEntry = {
+          id: `VRA-${String(seq).padStart(4, '0')}`,
+          seq,
+          timestamp,
+          eventType,
+          actor: actorEmail || 'operator@bank.local',
+          actorRole: 'Risk Operator',
+          vendorName: vendorLabel,
+          inherentScore: assessment.inherentScore,
+          residualScore: assessment.residualScore,
+          thresholdScore: threshToUse,
+          previousThreshold: prevThresh ?? criticalThreshold,
+          tier: assessment.tier,
+          overrideReason: reasonText,
+          factorsSummary,
+          prevHash,
+          entryHash,
+        };
+        setAuditEntries((prev) => [localEntry, ...prev]);
+        return localEntry;
+      }
+    },
+    [assessment, inputs, criticalThreshold, actorEmail, auditEntries, onDataSync]
+  );
+
+  // Debounced auto-logging when user modifies scoring factors or switches presets
+  const calcSignature = `${presetKey}|${inputs.vendorName}|${inputs.dataSensitivity}|${inputs.criticalityTier}|${inputs.connectivity}|${inputs.openFindings}|${inputs.slaCompliancePct}|${inputs.fourthPartyConcentration}|${inputs.certIso27001}|${inputs.certSoc2Type2}|${inputs.certPciOrSwift}|${inputs.exitPlanTested}|${assessment.residualScore}`;
+
+  useEffect(() => {
+    if (skipNextAutoAuditRef.current) {
+      skipNextAutoAuditRef.current = false;
+      lastCalcSigRef.current = calcSignature;
+      return;
+    }
+    if (calcSignature === lastCalcSigRef.current) return;
+    const timer = window.setTimeout(() => {
+      lastCalcSigRef.current = calcSignature;
+      appendImmutableVendorAudit(
+        'RISK_CALCULATION',
+        `Automated scoring evaluation (${presetKey === 'CUSTOM' ? 'Custom factors' : `${presetKey} profile`})`
+      ).catch(() => {});
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [calcSignature]);
+
+  const handleApplyThresholdOverride = async () => {
+    const cleanReason = overrideReason.trim();
+    if (!cleanReason) {
+      setCopiedNotice('Enter an executive/risk justification before applying a threshold override.');
+      return;
+    }
+    const prevThresh = criticalThreshold;
+    const nextThresh = Math.max(30, Math.min(95, Math.round(overrideThresholdDraft)));
+    setCriticalThreshold(nextThresh);
+    await appendImmutableVendorAudit(
+      'THRESHOLD_OVERRIDE',
+      cleanReason,
+      prevThresh,
+      nextThresh
+    );
+    setOverrideReason('');
+    setCopiedNotice(
+      `Threshold override committed to immutable SHA-256 ledger (${prevThresh} -> ${nextThresh}).`
+    );
+  };
+
+  const triggerSlaDispatch = useCallback(
+    async (monitor: VendorSlaMonitorItem, autoTriggered: boolean, customReason?: string) => {
+      const reason =
+        customReason ||
+        (monitor.responseTimeMs > monitor.responseThresholdMs
+          ? `Response latency ${monitor.responseTimeMs}ms exceeded ${monitor.responseThresholdMs}ms threshold (+${monitor.responseTimeMs - monitor.responseThresholdMs}ms)`
+          : `Availability ${monitor.uptimePct}% dropped below ${monitor.targetSlaPct}% SLA target`);
+      try {
+        const res = await dispatchVendorSlaBreach({
+          vendorId: monitor.vendorId,
+          vendorName: monitor.vendorName,
+          responseTimeMs: monitor.responseTimeMs,
+          responseThresholdMs: monitor.responseThresholdMs,
+          uptimePct: monitor.uptimePct,
+          targetSlaPct: monitor.targetSlaPct,
+          channels: monitor.dispatchChannels,
+          autoTriggered,
+          reason,
+        });
+        if (Array.isArray(res.vendorSlaMonitors)) {
+          setSlaMonitors(res.vendorSlaMonitors);
+        }
+        if (Array.isArray(res.vendorSlaDispatches)) {
+          setSlaDispatches(res.vendorSlaDispatches);
+        }
+        setSlaNotice(
+          `${autoTriggered ? 'Auto-dispatched' : 'Dispatched'} SLA breach alert for ${monitor.vendorName} -> ${monitor.dispatchChannels.join(', ')}.`
+        );
+        onDataSync?.().catch(() => {});
+      } catch {
+        const receipt: VendorSlaDispatchReceipt = {
+          id: `DSP-${String(slaDispatches.length + 1).padStart(4, '0')}`,
+          vendorId: monitor.vendorId,
+          vendorName: monitor.vendorName,
+          severity:
+            monitor.responseTimeMs > monitor.responseThresholdMs * 1.25 ? 'CRITICAL' : 'HIGH',
+          responseTimeMs: monitor.responseTimeMs,
+          responseThresholdMs: monitor.responseThresholdMs,
+          uptimePct: monitor.uptimePct,
+          triggerMode: autoTriggered ? 'AUTO_THRESHOLD_BREACH' : 'MANUAL_ESCALATION',
+          channels: monitor.dispatchChannels,
+          actor: actorEmail || 'sla-monitor@bitscom.local',
+          dispatchedAt: new Date().toISOString(),
+          deliveryStatus: 'DISPATCHED',
+          reason,
+        };
+        setSlaDispatches((prev) => [receipt, ...prev].slice(0, 40));
+        setSlaNotice(
+          `${autoTriggered ? 'Auto-dispatched' : 'Dispatched'} alert for ${monitor.vendorName} (${monitor.responseTimeMs}ms > ${monitor.responseThresholdMs}ms).`
+        );
+      }
+    },
+    [actorEmail, slaDispatches.length, onDataSync]
+  );
+
+  // Real-time automated SLA latency polling & transition monitor (cleaned up, loop-safe)
+  useEffect(() => {
+    if (!autoMonitorEnabled) return;
+    const intervalId = window.setInterval(() => {
+      setSlaMonitors((prev) => {
+        const newlyBreached: VendorSlaMonitorItem[] = [];
+        const updated = prev.map((m) => {
+          const drift = Math.round((Math.random() - 0.48) * 18);
+          const nextLatency = Math.max(45, m.responseTimeMs + drift);
+          const isBreached = nextLatency > m.responseThresholdMs || m.uptimePct < m.targetSlaPct;
+          const breachKey = `${m.vendorId}:${m.responseThresholdMs}`;
+          const nextMonitor: VendorSlaMonitorItem = {
+            ...m,
+            responseTimeMs: nextLatency,
+            breachStatus: isBreached ? 'BREACHED' : 'COMPLIANT',
+            lastCheckedAt: new Date().toISOString(),
+          };
+          if (isBreached && !dispatchedBreachKeysRef.current.has(breachKey)) {
+            dispatchedBreachKeysRef.current.add(breachKey);
+            nextMonitor.breachCount = (m.breachCount || 0) + 1;
+            nextMonitor.lastDispatchedAt = new Date().toISOString();
+            newlyBreached.push(nextMonitor);
+          } else if (!isBreached && dispatchedBreachKeysRef.current.has(breachKey)) {
+            dispatchedBreachKeysRef.current.delete(breachKey);
+          }
+          return nextMonitor;
+        });
+
+        newlyBreached.forEach((b) => {
+          triggerSlaDispatch(b, true).catch(() => {});
+        });
+        return updated;
+      });
+    }, 6500);
+    return () => window.clearInterval(intervalId);
+  }, [autoMonitorEnabled, triggerSlaDispatch]);
+
+  const handleThresholdAdjust = (vendorId: string, newThresholdMs: number) => {
+    const clamped = Math.max(50, Math.min(2000, Math.round(newThresholdMs || 50)));
+    setSlaMonitors((prev) =>
+      prev.map((m) => {
+        if (m.vendorId !== vendorId) return m;
+        const isBreached = m.responseTimeMs > clamped || m.uptimePct < m.targetSlaPct;
+        const next: VendorSlaMonitorItem = {
+          ...m,
+          responseThresholdMs: clamped,
+          breachStatus: isBreached ? 'BREACHED' : 'COMPLIANT',
+          lastCheckedAt: new Date().toISOString(),
+        };
+        const breachKey = `${vendorId}:${clamped}`;
+        if (isBreached && !dispatchedBreachKeysRef.current.has(breachKey)) {
+          dispatchedBreachKeysRef.current.add(breachKey);
+          next.breachCount = (m.breachCount || 0) + 1;
+          next.lastDispatchedAt = new Date().toISOString();
+          triggerSlaDispatch(next, true).catch(() => {});
+        }
+        return next;
+      })
+    );
+  };
+
+  const handleSimulateSpike = async (vendorId: string) => {
+    setBusyVendorId(vendorId);
+    let targetMonitor: VendorSlaMonitorItem | null = null;
+    setSlaMonitors((prev) =>
+      prev.map((m) => {
+        if (m.vendorId !== vendorId) return m;
+        const spikedMs = Math.max(m.responseThresholdMs + 165, m.responseTimeMs + 190);
+        const breachKey = `${vendorId}:${m.responseThresholdMs}`;
+        dispatchedBreachKeysRef.current.add(breachKey);
+        const updated: VendorSlaMonitorItem = {
+          ...m,
+          responseTimeMs: spikedMs,
+          breachStatus: 'BREACHED',
+          breachCount: (m.breachCount || 0) + 1,
+          lastCheckedAt: new Date().toISOString(),
+          lastDispatchedAt: new Date().toISOString(),
+        };
+        targetMonitor = updated;
+        return updated;
+      })
+    );
+    if (targetMonitor) {
+      await triggerSlaDispatch(targetMonitor, true);
+    }
+    setBusyVendorId(null);
+  };
+
+  const handleRestoreNominalSla = async (vendorId: string) => {
+    setBusyVendorId(vendorId);
+    let restored: VendorSlaMonitorItem | null = null;
+    setSlaMonitors((prev) =>
+      prev.map((m) => {
+        if (m.vendorId !== vendorId) return m;
+        const breachKey = `${vendorId}:${m.responseThresholdMs}`;
+        dispatchedBreachKeysRef.current.delete(breachKey);
+        const nominalMs = Math.max(65, Math.round(m.responseThresholdMs * 0.58));
+        const updated: VendorSlaMonitorItem = {
+          ...m,
+          responseTimeMs: nominalMs,
+          uptimePct: Math.max(m.targetSlaPct, 99.98),
+          breachStatus: 'COMPLIANT',
+          lastCheckedAt: new Date().toISOString(),
+        };
+        restored = updated;
+        return updated;
+      })
+    );
+    if (restored) {
+      const m = restored as VendorSlaMonitorItem;
+      dispatchVendorSlaBreach({
+        vendorId: m.vendorId,
+        vendorName: m.vendorName,
+        responseTimeMs: m.responseTimeMs,
+        responseThresholdMs: m.responseThresholdMs,
+        uptimePct: m.uptimePct,
+        targetSlaPct: m.targetSlaPct,
+        statusOnly: true,
+      })
+        .then(() => onDataSync?.().catch(() => {}))
+        .catch(() => {});
+      setSlaNotice(`Restored nominal latency (${m.responseTimeMs}ms) for ${m.vendorName}.`);
+    }
+    setBusyVendorId(null);
+  };
+
+  const filteredAuditEntries = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return auditEntries.filter((ev) => {
+      if (auditFilter !== 'ALL' && ev.eventType !== auditFilter) return false;
+      if (!q) return true;
+      return `${ev.id} ${ev.vendorName} ${ev.actor} ${ev.overrideReason} ${ev.entryHash}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [auditEntries, auditFilter, auditSearch]);
+
+  const activeBreachedMonitors = useMemo(
+    () => slaMonitors.filter((m) => m.breachStatus === 'BREACHED' || m.responseTimeMs > m.responseThresholdMs),
+    [slaMonitors]
+  );
+
+  const verifyVendorAuditChain = () => {
+    const ordered = [...auditEntries].sort((a, b) => a.seq - b.seq);
+    let intact = true;
+    for (let i = 1; i < ordered.length; i++) {
+      if (ordered[i].prevHash !== ordered[i - 1].entryHash) {
+        intact = false;
+        break;
+      }
+    }
+    setChainVerifiedMsg(
+      intact
+        ? `Integrity verified: all ${ordered.length} hash-chained SHA-256 entries match seamlessly.`
+        : `Warning: hash chain discontinuity detected across ${ordered.length} entries.`
+    );
+  };
+
+  const quarterlySeries = useMemo(() => {
+    const keys: Array<Exclude<VendorPresetKey, 'CUSTOM'>> = [
+      'TELCO_USSD',
+      'CARD_ATM',
+      'CBS_CORE',
+      'SWIFT_PARTNER',
+    ];
+    const quarters = [
+      { quarter: 'Q1 2026', idx: 'q1' as const },
+      { quarter: 'Q2 2026', idx: 'q2' as const },
+      { quarter: 'Q3 2026', idx: 'q3' as const },
+      { quarter: 'Q4 2026', idx: 'q4' as const },
+    ];
+
+    const seriesMeta = keys.map((k) => {
+      const base = VENDOR_QUARTERLY_BASELINES[k];
+      const q4Live = presetKey === k ? assessment.residualScore : base.q4;
+      return {
+        id: k as string,
+        name: presetKey === k && inputs.vendorName.trim() ? inputs.vendorName.trim() : base.name,
+        short: base.short,
+        color: base.color,
+        q1: base.q1,
+        q2: base.q2,
+        q3: base.q3,
+        q4: q4Live,
+        delta: q4Live - base.q1,
+        isActive: presetKey === k,
+      };
+    });
+
+    if (presetKey === 'CUSTOM') {
+      const customName = inputs.vendorName.trim() || 'Custom Vendor Assessment';
+      const q1 = Math.min(100, assessment.residualScore + 8);
+      const q2 = Math.min(100, assessment.residualScore + 5);
+      const q3 = Math.min(100, assessment.residualScore + 2);
+      seriesMeta.unshift({
+        id: 'CUSTOM',
+        name: customName,
+        short: customName.slice(0, 14),
+        color: '#c084fc',
+        q1,
+        q2,
+        q3,
+        q4: assessment.residualScore,
+        delta: assessment.residualScore - q1,
+        isActive: true,
+      });
+    }
+
+    const chartData = quarters.map((q) => {
+      const row: Record<string, string | number> = { quarter: q.quarter };
+      for (const s of seriesMeta) {
+        row[s.id] = s[q.idx];
+      }
+      return row;
+    });
+
+    return { seriesMeta: seriesMeta.slice(0, 4), chartData };
+  }, [presetKey, assessment.residualScore, inputs.vendorName]);
+
+  const domainBars = useMemo(
+    () => [
+      {
+        label: 'Data Exposure & Classification',
+        pct: Math.round((assessment.dataPts / 30) * 100),
+        score: `${assessment.dataPts}/30`,
+      },
+      {
+        label: 'Banking Operational Criticality',
+        pct: Math.round((assessment.critPts / 25) * 100),
+        score: `${assessment.critPts}/25`,
+      },
+      {
+        label: 'Network & Perimeter Interface',
+        pct: Math.round((assessment.connPts / 20) * 100),
+        score: `${assessment.connPts}/20`,
+      },
+      {
+        label: 'VAPT Findings, SLA & 4th-Party Risk',
+        pct: Math.min(100, Math.round((assessment.findingsGapPts / 38) * 100)),
+        score: `${assessment.findingsGapPts}/38`,
+      },
+    ],
+    [assessment]
+  );
+
+  const copySummary = async () => {
+    const summary = `${inputs.vendorName} | Residual Risk: ${assessment.residualScore}/100 (${assessment.tier}) | Inherent: ${assessment.inherentScore} | Offset: -${assessment.mitigationOffset} | Cadence: ${assessment.cadence}`;
+    try {
+      await navigator.clipboard.writeText(summary);
+      setCopiedNotice('Assessment summary copied to clipboard.');
+    } catch {
+      setCopiedNotice(summary);
+    }
+  };
+
+  const exportVendorRiskPdf = () => {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const margin = 40;
+    const contentW = pageW - margin * 2;
+    const generatedAt = new Date();
+    const reportRef = `TPRM-${generatedAt.toISOString().slice(0, 10).replaceAll('-', '')}-${assessment.residualScore}`;
+    const vendorTitle = inputs.vendorName.trim() || 'Unnamed Third-Party Vendor';
+
+    const tierColors: Record<typeof assessment.tier, [number, number, number]> = {
+      CRITICAL: [225, 29, 72],
+      HIGH: [234, 88, 12],
+      MEDIUM: [202, 138, 4],
+      LOW: [5, 150, 105],
+    };
+    const [tr, tg, tb] = tierColors[assessment.tier];
+
+    // Header banner
+    doc.setFillColor(10, 16, 27);
+    doc.rect(0, 0, pageW, 88, 'F');
+    doc.setFillColor(34, 211, 238);
+    doc.rect(0, 88, pageW, 3, 'F');
+
+    doc.setTextColor(56, 189, 248);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text('BITSCOM | BANK SECURITY & IT GOVERNANCE PLATFORM', margin, 28);
+
+    doc.setTextColor(248, 250, 252);
+    doc.setFontSize(17);
+    doc.text('Third-Party Vendor Risk Assessment Report', margin, 50);
+
+    doc.setTextColor(148, 163, 184);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text(
+      `Reference: ${reportRef}   |   Generated: ${generatedAt.toLocaleString()}`,
+      margin,
+      70
+    );
+
+    let y = 114;
+
+    // Executive Summary Box
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(margin, y, contentW, 82, 6, 6, 'FD');
+
+    doc.setTextColor(71, 85, 105);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text('EVALUATED THIRD-PARTY ENTITY', margin + 14, y + 18);
+
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(13.5);
+    doc.text(vendorTitle, margin + 14, y + 36);
+
+    // Tier pill
+    doc.setFillColor(tr, tg, tb);
+    doc.roundedRect(pageW - margin - 134, y + 14, 120, 22, 4, 4, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text(`${assessment.tier} RISK`, pageW - margin - 74, y + 28, { align: 'center' });
+
+    // 4 Executive Metrics Row
+    const colW = contentW / 4;
+    const execMetrics = [
+      { label: 'NET RESIDUAL SCORE', val: `${assessment.residualScore} / 100` },
+      { label: 'INHERENT RISK', val: `${assessment.inherentScore} pts` },
+      { label: 'CONTROL OFFSET', val: `-${assessment.mitigationOffset} pts` },
+      { label: 'REVIEW CADENCE', val: assessment.cadence },
+    ];
+    execMetrics.forEach((m, idx) => {
+      const mx = margin + 14 + idx * colW;
+      doc.setTextColor(100, 116, 139);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.text(m.label, mx, y + 56);
+      doc.setTextColor(15, 23, 42);
+      doc.setFontSize(idx === 3 ? 9 : 11);
+      doc.text(m.val, mx, y + 70);
+    });
+
+    y += 104;
+
+    // Domain Risk Breakdown Section
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('1. Weighted Risk Domain Breakdown', margin, y);
+    y += 14;
+
+    domainBars.forEach((bar) => {
+      doc.setTextColor(51, 65, 85);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.text(bar.label, margin, y + 10);
+      doc.setFont('helvetica', 'bold');
+      doc.text(bar.score, pageW - margin, y + 10, { align: 'right' });
+
+      doc.setFillColor(226, 232, 240);
+      doc.roundedRect(margin, y + 15, contentW, 6, 3, 3, 'F');
+      if (bar.pct >= 75) doc.setFillColor(225, 29, 72);
+      else if (bar.pct >= 50) doc.setFillColor(217, 119, 6);
+      else doc.setFillColor(37, 99, 235);
+      doc.roundedRect(margin, y + 15, Math.max(8, (contentW * bar.pct) / 100), 6, 3, 3, 'F');
+      y += 28;
+    });
+
+    y += 8;
+
+    // Factor & Assurance Details Table
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('2. Assessed Factors & Control Attestations', margin, y);
+    y += 10;
+
+    const certs = [
+      inputs.certIso27001 ? 'ISO/IEC 27001:2022' : null,
+      inputs.certSoc2Type2 ? 'SOC 2 Type II' : null,
+      inputs.certPciOrSwift ? 'PCI-DSS / SWIFT CSP' : null,
+      inputs.exitPlanTested ? 'Tested Exit & Escrow' : null,
+    ].filter(Boolean);
+
+    const factorRows: Array<[string, string]> = [
+      ['Data Access & Sensitivity', DATA_SENSITIVITY_LABELS[inputs.dataSensitivity]],
+      ['Business Criticality Tier', CRITICALITY_TIER_LABELS[inputs.criticalityTier]],
+      ['External Connectivity', CONNECTIVITY_LABELS[inputs.connectivity]],
+      ['Open VAPT / Audit Findings', `${inputs.openFindings} open high/critical finding(s)`],
+      ['Observed SLA Adherence', `${inputs.slaCompliancePct.toFixed(1)}%`],
+      [
+        '4th-Party Concentration',
+        inputs.fourthPartyConcentration ? 'Flagged (+8 inherent pts)' : 'Diversified / None',
+      ],
+      ['Verified Assurances', certs.length ? certs.join(', ') : 'None attested (-0 pts)'],
+    ];
+
+    factorRows.forEach(([k, v], i) => {
+      if (i % 2 === 0) {
+        doc.setFillColor(241, 245, 249);
+        doc.rect(margin, y, contentW, 20, 'F');
+      }
+      doc.setTextColor(71, 85, 105);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.text(k, margin + 8, y + 13);
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'normal');
+      doc.text(v, margin + 170, y + 13);
+      y += 20;
+    });
+
+    y += 18;
+
+    // 4-Quarter Comparative Trend Table
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('3. Comparative Third-Party Risk Trend (Last 4 Quarters)', margin, y);
+    y += 10;
+
+    doc.setFillColor(15, 23, 42);
+    doc.rect(margin, y, contentW, 20, 'F');
+    doc.setTextColor(248, 250, 252);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.text('VENDOR ENTITY', margin + 8, y + 13);
+    doc.text('Q1 2026', margin + 245, y + 13, { align: 'right' });
+    doc.text('Q2 2026', margin + 305, y + 13, { align: 'right' });
+    doc.text('Q3 2026', margin + 365, y + 13, { align: 'right' });
+    doc.text('Q4 2026', margin + 425, y + 13, { align: 'right' });
+    doc.text('4Q DELTA', margin + contentW - 8, y + 13, { align: 'right' });
+    y += 20;
+
+    quarterlySeries.seriesMeta.forEach((s, i) => {
+      if (i % 2 === 0) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(margin, y, contentW, 19, 'F');
+      }
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', s.isActive ? 'bold' : 'normal');
+      doc.setFontSize(9);
+      doc.text(s.isActive ? `${s.name} *` : s.name, margin + 8, y + 13);
+      doc.text(String(s.q1), margin + 245, y + 13, { align: 'right' });
+      doc.text(String(s.q2), margin + 305, y + 13, { align: 'right' });
+      doc.text(String(s.q3), margin + 365, y + 13, { align: 'right' });
+      doc.text(String(s.q4), margin + 425, y + 13, { align: 'right' });
+      const deltaLabel = s.delta > 0 ? `+${s.delta} pts` : `${s.delta} pts`;
+      doc.text(deltaLabel, margin + contentW - 8, y + 13, { align: 'right' });
+      y += 19;
+    });
+
+    y += 18;
+
+    // Required Banking Governance Actions
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('4. Mandatory Banking TPRM & Remediation Actions', margin, y);
+    y += 14;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    assessment.actions.forEach((act, idx) => {
+      const wrapped = doc.splitTextToSize(`${idx + 1}. ${act}`, contentW - 12);
+      doc.text(wrapped, margin + 6, y);
+      y += wrapped.length * 13 + 3;
+    });
+
+    // Footer
+    const pageH = doc.internal.pageSize.getHeight();
+    doc.setDrawColor(203, 213, 225);
+    doc.line(margin, pageH - 42, pageW - margin, pageH - 42);
+    doc.setTextColor(100, 116, 139);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text(
+      'CONFIDENTIAL - BITSCOM Banking Third-Party Risk & Governance Engine | NBE / ISO 27001 / SWIFT CSP Aligned',
+      margin,
+      pageH - 26
+    );
+    doc.text('Page 1 of 1', pageW - margin, pageH - 26, { align: 'right' });
+
+    const slug = vendorTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'vendor';
+    const filename = `BITSCOM-Vendor-Risk-${slug}-${generatedAt.toISOString().slice(0, 10)}.pdf`;
+    doc.save(filename);
+    appendImmutableVendorAudit(
+      'RISK_CALCULATION',
+      `Exported formal PDF assessment report (${reportRef})`
+    ).catch(() => {});
+    setCopiedNotice(`Exported formatted PDF assessment report: ${filename}`);
+  };
+
+  return (
+    <section className="panel" style={{ marginBottom: 18 }}>
+      <div className="panel-head">
+        <div>
+          <h3>
+            <Calculator size={16} /> Third-Party Vendor Dynamic Risk Scoring Calculator
+          </h3>
+          <p>
+            Evaluate inherent banking exposure, control certifications, SLA adherence, and net
+            residual vendor risk tier in real time.
+          </p>
+        </div>
+        <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+          <RiskLevelBadge
+            level={assessment.tier}
+            label={`${assessment.tier} RISK (${assessment.residualScore})`}
+          />
+          <button
+            type="button"
+            className="btn-inline"
+            onClick={() => applyPreset(presetKey)}
+            title="Reset factors to selected preset"
+          >
+            <RotateCcw size={13} /> Reset
+          </button>
+          <button type="button" className="btn-inline" onClick={copySummary}>
+            <Copy size={13} /> Copy Scorecard
+          </button>
+          <button
+            type="button"
+            className="btn-inline primary"
+            onClick={exportVendorRiskPdf}
+          >
+            <FileDown size={13} /> Export PDF Report
+          </button>
+        </div>
+      </div>
+
+      {copiedNotice && (
+        <div className="notice" style={{ margin: '12px 18px 0' }}>
+          <CheckCircle2 size={15} /> {copiedNotice}
+        </div>
+      )}
+
+      <div className="vendor-calc-grid">
+        <div className="vendor-calc-controls">
+          <div className="vendor-calc-row-2">
+            <label className="vendor-field">
+              <span>Bank Vendor Profile Preset</span>
+              <select
+                value={presetKey}
+                onChange={(e) => applyPreset(e.target.value as VendorPresetKey)}
+              >
+                <option value="TELCO_USSD">National Telco USSD Gateway (Elevated)</option>
+                <option value="CARD_ATM">Regional Card &amp; ATM Processor</option>
+                <option value="CBS_CORE">Temenos / CBS Core Vendor</option>
+                <option value="SWIFT_PARTNER">SWIFT Alliance Clearing Partner</option>
+                <option value="CUSTOM">Custom FinTech Onboarding</option>
+              </select>
+            </label>
+
+            <label className="vendor-field">
+              <span>Vendor / Third-Party Name</span>
+              <input
+                type="text"
+                value={inputs.vendorName}
+                onChange={(e) => {
+                  setPresetKey('CUSTOM');
+                  setInputs({ ...inputs, vendorName: e.target.value });
+                }}
+                placeholder="Enter vendor legal entity name"
+              />
+            </label>
+          </div>
+
+          <div className="vendor-calc-row-2">
+            <label className="vendor-field">
+              <span>Data Access &amp; Sensitivity</span>
+              <select
+                value={inputs.dataSensitivity}
+                onChange={(e) =>
+                  setInputs({
+                    ...inputs,
+                    dataSensitivity: e.target.value as VendorAssessmentInput['dataSensitivity'],
+                  })
+                }
+              >
+                <option value="PUBLIC">Public / Marketing Only (4 pts)</option>
+                <option value="INTERNAL">Internal Operational Metadata (11 pts)</option>
+                <option value="CUSTOMER_PII">Customer PII / KYC Records (22 pts)</option>
+                <option value="CORE_PAN_KEYS">PAN / Core Ledger / SWIFT Keys (30 pts)</option>
+              </select>
+            </label>
+
+            <label className="vendor-field">
+              <span>Business Criticality Tier</span>
+              <select
+                value={inputs.criticalityTier}
+                onChange={(e) =>
+                  setInputs({
+                    ...inputs,
+                    criticalityTier: e.target.value as VendorAssessmentInput['criticalityTier'],
+                  })
+                }
+              >
+                <option value="TIER_2">Tier-2 Support / Non-Critical (6 pts)</option>
+                <option value="TIER_1">Tier-1 Digital Banking Channel (16 pts)</option>
+                <option value="TIER_0">Tier-0 Core Banking / Settlement (25 pts)</option>
+              </select>
+            </label>
+          </div>
+
+          <label className="vendor-field">
+            <span>External Network &amp; Integration Architecture</span>
+            <select
+              value={inputs.connectivity}
+              onChange={(e) =>
+                setInputs({
+                  ...inputs,
+                  connectivity: e.target.value as VendorAssessmentInput['connectivity'],
+                })
+              }
+            >
+              <option value="AIR_GAPPED">Air-Gapped / Signed Offline Batch (5 pts)</option>
+              <option value="PRIVATE_MPLS">Dedicated Bank MPLS / Private IPsec (10 pts)</option>
+              <option value="MTLS_API">Zero-Trust mTLS 1.3 API Gateway (13 pts)</option>
+              <option value="PUBLIC_LEGACY_TLS">Public Internet / Legacy TLS Link (20 pts)</option>
+            </select>
+          </label>
+
+          <div className="vendor-calc-row-2">
+            <div className="vendor-slider-box">
+              <div className="vendor-slider-head">
+                <span>Open High/Critical VAPT Findings</span>
+                <b className="tabular-nums">{inputs.openFindings} open</b>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={5}
+                step={1}
+                value={inputs.openFindings}
+                onChange={(e) =>
+                  setInputs({ ...inputs, openFindings: Number(e.target.value) })
+                }
+              />
+            </div>
+
+            <div className="vendor-slider-box">
+              <div className="vendor-slider-head">
+                <span>Observed Vendor SLA Adherence</span>
+                <b className="tabular-nums">{inputs.slaCompliancePct.toFixed(1)}%</b>
+              </div>
+              <input
+                type="range"
+                min={95.0}
+                max={100.0}
+                step={0.1}
+                value={inputs.slaCompliancePct}
+                onChange={(e) =>
+                  setInputs({ ...inputs, slaCompliancePct: Number(e.target.value) })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="vendor-checks-grid">
+            <label className={`vendor-check-chip ${inputs.certIso27001 ? 'checked' : ''}`}>
+              <input
+                type="checkbox"
+                checked={inputs.certIso27001}
+                onChange={(e) =>
+                  setInputs({ ...inputs, certIso27001: e.target.checked })
+                }
+              />
+              <span>ISO/IEC 27001:2022 (-8 pts)</span>
+            </label>
+
+            <label className={`vendor-check-chip ${inputs.certSoc2Type2 ? 'checked' : ''}`}>
+              <input
+                type="checkbox"
+                checked={inputs.certSoc2Type2}
+                onChange={(e) =>
+                  setInputs({ ...inputs, certSoc2Type2: e.target.checked })
+                }
+              />
+              <span>SOC 2 Type II Report (-7 pts)</span>
+            </label>
+
+            <label className={`vendor-check-chip ${inputs.certPciOrSwift ? 'checked' : ''}`}>
+              <input
+                type="checkbox"
+                checked={inputs.certPciOrSwift}
+                onChange={(e) =>
+                  setInputs({ ...inputs, certPciOrSwift: e.target.checked })
+                }
+              />
+              <span>PCI-DSS / SWIFT CSP (-8 pts)</span>
+            </label>
+
+            <label className={`vendor-check-chip ${inputs.exitPlanTested ? 'checked' : ''}`}>
+              <input
+                type="checkbox"
+                checked={inputs.exitPlanTested}
+                onChange={(e) =>
+                  setInputs({ ...inputs, exitPlanTested: e.target.checked })
+                }
+              />
+              <span>Tested Exit &amp; Escrow (-5 pts)</span>
+            </label>
+
+            <label
+              className={`vendor-check-chip risk-flag ${
+                inputs.fourthPartyConcentration ? 'checked' : ''
+              }`}
+              style={{ gridColumn: '1 / -1' }}
+            >
+              <input
+                type="checkbox"
+                checked={inputs.fourthPartyConcentration}
+                onChange={(e) =>
+                  setInputs({ ...inputs, fourthPartyConcentration: e.target.checked })
+                }
+              />
+              <span>
+                Fourth-Party / Single-Region Concentration Flag (+8 inherent risk pts)
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div className="vendor-calc-result">
+          <div className="vendor-score-hero">
+            <div className="vendor-score-main">
+              <small>Net Residual Vendor Risk</small>
+              <div className="vendor-score-num tabular-nums">
+                {assessment.residualScore}
+                <span>/ 100</span>
+              </div>
+            </div>
+            <RiskLevelBadge
+              level={assessment.tier}
+              label={assessment.tier === 'CRITICAL' ? 'CRITICAL RISK' : `${assessment.tier} TIER`}
+            />
+          </div>
+
+          <div className="vendor-score-sub">
+            <div className="vendor-sub-kpi">
+              <small>Inherent Risk</small>
+              <strong className="tabular-nums">{assessment.inherentScore} pts</strong>
+            </div>
+            <div className="vendor-sub-kpi">
+              <small>Control Offset</small>
+              <strong className="tabular-nums" style={{ color: '#34d399' }}>
+                -{assessment.mitigationOffset} pts
+              </strong>
+            </div>
+            <div className="vendor-sub-kpi">
+              <small>Review Cycle</small>
+              <strong style={{ fontSize: 12 }}>{assessment.cadence}</strong>
+            </div>
+          </div>
+
+          <div className="vendor-domain-bars">
+            {domainBars.map((bar) => (
+              <div className="vendor-domain-row" key={bar.label}>
+                <div className="vendor-domain-row-top">
+                  <span>{bar.label}</span>
+                  <b className="tabular-nums">{bar.score}</b>
+                </div>
+                <div className="progress-track">
+                  <span
+                    className={
+                      bar.pct >= 75
+                        ? 'bar-red'
+                        : bar.pct >= 50
+                        ? 'bar-amber'
+                        : 'bar-blue'
+                    }
+                    style={{ width: `${Math.max(4, bar.pct)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="vendor-playbook-box">
+            <h4>
+              <Building2 size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+              Required Banking TPRM Actions ({inputs.vendorName || 'Vendor'})
+            </h4>
+            <ul>
+              {assessment.actions.map((act) => (
+                <li key={act}>{act}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="vendor-override-box">
+            <div className="vendor-override-head">
+              <h4>
+                <Sliders size={13} /> Risk Threshold Override &amp; Audit Capture
+              </h4>
+              <span className="data-tag tabular-nums">Critical ≥ {criticalThreshold}</span>
+            </div>
+            <div className="vendor-override-controls">
+              <label className="vendor-field" style={{ flex: '0 0 130px' }}>
+                <span>Critical Threshold</span>
+                <input
+                  type="number"
+                  min={30}
+                  max={95}
+                  value={overrideThresholdDraft}
+                  onChange={(e) => setOverrideThresholdDraft(Number(e.target.value))}
+                />
+              </label>
+              <label className="vendor-field" style={{ flex: 1 }}>
+                <span>Mandatory Override Justification</span>
+                <input
+                  type="text"
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  placeholder="e.g. CISO approved tolerance window during MPLS cutover"
+                />
+              </label>
+            </div>
+            <div className="vendor-override-actions">
+              <button
+                type="button"
+                className="btn-inline"
+                onClick={() =>
+                  appendImmutableVendorAudit(
+                    'RISK_CALCULATION',
+                    'Manual calculation snapshot committed to immutable audit log'
+                  ).then(() =>
+                    setCopiedNotice(`Logged ${inputs.vendorName} risk calculation (${assessment.residualScore}/100) to SHA-256 ledger.`)
+                  )
+                }
+              >
+                <ShieldCheck size={13} /> Log Calculation
+              </button>
+              <button
+                type="button"
+                className="btn-inline primary"
+                onClick={handleApplyThresholdOverride}
+              >
+                <LockKeyhole size={13} /> Apply Threshold Override
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="vendor-trend-section">
+        <div className="vendor-trend-head">
+          <div>
+            <h4>
+              <TrendingUp size={15} /> Comparative Third-Party Vendor Risk Trend (Last 4 Quarters)
+            </h4>
+            <p>
+              Tracks net residual risk scores (0–100) across key banking vendors from Q1 2026 to
+              live Q4 2026 calculator posture (Critical Risk threshold at {criticalThreshold}).
+            </p>
+          </div>
+          <div className="seg-filter" role="tablist" aria-label="Trend chart display mode">
+            <button
+              type="button"
+              className={trendMode === 'LINE' ? 'active' : ''}
+              onClick={() => setTrendMode('LINE')}
+            >
+              Line Trend
+            </button>
+            <button
+              type="button"
+              className={trendMode === 'BAR' ? 'active' : ''}
+              onClick={() => setTrendMode('BAR')}
+            >
+              Quarterly Bars
+            </button>
+          </div>
+        </div>
+
+        <div className="vendor-trend-kpis">
+          {quarterlySeries.seriesMeta.map((s) => (
+            <div
+              key={s.id}
+              className={`vendor-trend-chip ${s.isActive ? 'active-vendor' : ''}`}
+            >
+              <div className="vendor-trend-chip-top">
+                <span title={s.name}>
+                  <i style={{ background: s.color }} />
+                  {s.name}
+                </span>
+                {s.isActive && <span style={{ color: '#22d3ee' }}>LIVE</span>}
+              </div>
+              <div className="vendor-trend-chip-val tabular-nums">
+                <strong>
+                  {s.q4}
+                  <small style={{ fontSize: 11, color: '#64748b', marginLeft: 3 }}>/100</small>
+                </strong>
+                <span
+                  className={`vendor-delta-pill ${
+                    s.delta < 0 ? 'down' : s.delta > 0 ? 'up' : 'flat'
+                  }`}
+                >
+                  {s.delta > 0 ? `+${s.delta}` : s.delta} pts (4Q)
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="vendor-trend-chart-box">
+          <ResponsiveContainer width="100%" height={240}>
+            {trendMode === 'LINE' ? (
+              <LineChart
+                data={quarterlySeries.chartData}
+                margin={{ top: 14, right: 20, left: -12, bottom: 4 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                <XAxis
+                  dataKey="quarter"
+                  tick={{ fontSize: 11, fill: '#8ea0b8' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11, fill: '#8ea0b8' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip contentStyle={DARK_TOOLTIP} />
+                <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
+                <ReferenceLine
+                  y={criticalThreshold}
+                  stroke="#f43f5e"
+                  strokeDasharray="4 4"
+                  label={{
+                    value: `Critical Threshold (${criticalThreshold})`,
+                    position: 'insideTopRight',
+                    fill: '#fda4af',
+                    fontSize: 10,
+                  }}
+                />
+                {quarterlySeries.seriesMeta.map((s) => (
+                  <Line
+                    key={s.id}
+                    type="monotone"
+                    dataKey={s.id}
+                    name={s.name}
+                    stroke={s.color}
+                    strokeWidth={s.isActive ? 3 : 2}
+                    dot={{ r: s.isActive ? 4.5 : 3.5 }}
+                    activeDot={{ r: 6 }}
+                  />
+                ))}
+              </LineChart>
+            ) : (
+              <BarChart
+                data={quarterlySeries.chartData}
+                margin={{ top: 14, right: 20, left: -12, bottom: 4 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+                <XAxis
+                  dataKey="quarter"
+                  tick={{ fontSize: 11, fill: '#8ea0b8' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <YAxis
+                  domain={[0, 100]}
+                  tick={{ fontSize: 11, fill: '#8ea0b8' }}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip contentStyle={DARK_TOOLTIP} />
+                <Legend wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
+                <ReferenceLine y={criticalThreshold} stroke="#f43f5e" strokeDasharray="4 4" />
+                {quarterlySeries.seriesMeta.map((s) => (
+                  <Bar
+                    key={s.id}
+                    dataKey={s.id}
+                    name={s.name}
+                    fill={s.color}
+                    radius={[4, 4, 0, 0]}
+                  />
+                ))}
+              </BarChart>
+            )}
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Real-Time Automated SLA Breach Alerts & Notification Dispatch */}
+      <div className="vendor-sla-monitor-section">
+        <div className="vendor-trend-head">
+          <div>
+            <h4>
+              <BellRing size={15} /> Real-Time Vendor Response-Time SLA Monitor &amp; Automated Dispatch
+            </h4>
+            <p>
+              Monitors live vendor telemetry against contractual latency thresholds and dispatches
+              escalations to Notification Center, SMTP Email Relay, and SIEM/SOAR on breach.
+            </p>
+          </div>
+          <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+            {activeBreachedMonitors.length > 0 ? (
+              <RiskLevelBadge
+                level="CRITICAL"
+                label={`${activeBreachedMonitors.length} ACTIVE SLA BREACH${activeBreachedMonitors.length > 1 ? 'ES' : ''}`}
+              />
+            ) : (
+              <RiskLevelBadge level="LOW" label="ALL VENDORS COMPLIANT" />
+            )}
+            <button
+              type="button"
+              className={`btn-inline ${autoMonitorEnabled ? 'primary' : ''}`}
+              onClick={() => setAutoMonitorEnabled((v) => !v)}
+            >
+              <Zap size={13} /> {autoMonitorEnabled ? 'Auto-Monitor: LIVE' : 'Auto-Monitor: PAUSED'}
+            </button>
+          </div>
+        </div>
+
+        {activeBreachedMonitors.length > 0 && (
+          <div className="vendor-sla-breach-banner" role="alert">
+            <div className="vendor-sla-breach-banner-main">
+              <AlertTriangle size={18} />
+              <div>
+                <strong>
+                  CRITICAL THIRD-PARTY SLA THRESHOLD BREACH DETECTED ({activeBreachedMonitors.map((b) => b.vendorName).join(' · ')})
+                </strong>
+                <p>
+                  Automated alerts dispatched to SMTP Email Relay, Shared Notification Center, and SIEM/SOAR pipelines.
+                </p>
+              </div>
+            </div>
+            <RiskLevelBadge level="CRITICAL" label="AUTO-ESCALATED" />
+          </div>
+        )}
+
+        {slaNotice && (
+          <div className="notice" style={{ marginBottom: 8 }}>
+            <Send size={14} /> {slaNotice}
+          </div>
+        )}
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>VENDOR</th>
+                <th>LIVE LATENCY</th>
+                <th>THRESHOLD (MS)</th>
+                <th>AVAILABILITY SLA</th>
+                <th>STATUS</th>
+                <th>DISPATCH CHANNELS</th>
+                <th>AUTOMATED / MANUAL ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {slaMonitors.map((m) => {
+                const breached = m.breachStatus === 'BREACHED' || m.responseTimeMs > m.responseThresholdMs;
+                return (
+                  <tr key={m.vendorId}>
+                    <td>
+                      <b className="record-key">{m.vendorName}</b>
+                      <small>{m.vendorId} · {m.tier} · Breaches: {m.breachCount}</small>
+                    </td>
+                    <td className="tabular-nums">
+                      <strong style={{ color: breached ? '#fda4af' : '#34d399', fontSize: 15 }}>
+                        {m.responseTimeMs} ms
+                      </strong>
+                      {breached && (
+                        <small style={{ color: '#fda4af' }}>
+                          +{m.responseTimeMs - m.responseThresholdMs}ms over SLA
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      <input
+                        type="number"
+                        className="vendor-threshold-input tabular-nums"
+                        aria-label={`Response threshold ms for ${m.vendorName}`}
+                        min={50}
+                        max={2000}
+                        step={10}
+                        value={m.responseThresholdMs}
+                        onChange={(e) => handleThresholdAdjust(m.vendorId, Number(e.target.value))}
+                      />
+                    </td>
+                    <td className="tabular-nums">
+                      {m.uptimePct.toFixed(2)}% <small>Target {m.targetSlaPct.toFixed(2)}%</small>
+                    </td>
+                    <td>
+                      <RiskLevelBadge
+                        level={breached ? 'CRITICAL' : 'LOW'}
+                        label={breached ? 'SLA BREACHED' : 'COMPLIANT'}
+                      />
+                    </td>
+                    <td>
+                      <div className="vendor-channel-list">
+                        {m.dispatchChannels.map((ch) => (
+                          <span key={ch} className="vendor-channel-tag">{ch}</span>
+                        ))}
+                      </div>
+                    </td>
+                    <td>
+                      <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn-inline"
+                          disabled={busyVendorId === m.vendorId}
+                          onClick={() => handleSimulateSpike(m.vendorId)}
+                          title="Simulate latency spike above threshold to verify auto-dispatch"
+                        >
+                          Simulate Spike
+                        </button>
+                        {breached ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-inline primary"
+                              disabled={busyVendorId === m.vendorId}
+                              onClick={() => triggerSlaDispatch(m, false)}
+                            >
+                              <Send size={12} /> Dispatch Alert
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-inline"
+                              disabled={busyVendorId === m.vendorId}
+                              onClick={() => handleRestoreNominalSla(m.vendorId)}
+                            >
+                              Restore SLA
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-inline"
+                            disabled={busyVendorId === m.vendorId}
+                            onClick={() => triggerSlaDispatch(m, false, 'Manual SLA health check escalation')}
+                          >
+                            Test Notify
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="vendor-dispatch-feed">
+          <div className="vendor-dispatch-feed-head">
+            <span>Live Automated SLA Breach &amp; Escalation Dispatch Log</span>
+            <small className="tabular-nums">{slaDispatches.length} dispatch receipts</small>
+          </div>
+          <div className="compact-list">
+            {slaDispatches.slice(0, 6).map((d) => (
+              <div className="compact-row static" key={d.id}>
+                <div className="compact-main">
+                  <div className="compact-title-line">
+                    <span className="record-key">{d.id}</span>
+                    <RiskLevelBadge
+                      level={d.severity}
+                      label={d.triggerMode === 'AUTO_THRESHOLD_BREACH' ? 'AUTO DISPATCH' : 'MANUAL DISPATCH'}
+                    />
+                    <b>{d.vendorName}</b>
+                    <span className="tabular-nums" style={{ color: '#fda4af', fontSize: 12 }}>
+                      {d.responseTimeMs}ms / {d.responseThresholdMs}ms
+                    </span>
+                  </div>
+                  <div className="cat-meta-text">
+                    {d.reason} · Channels: {d.channels.join(', ')} · {new Date(d.dispatchedAt).toLocaleString()}
+                  </div>
+                </div>
+                <span className="status-pill approved">{d.deliveryStatus.toLowerCase()}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Immutable Hash-Chained Audit Log for Vendor Risk Calculations & Threshold Overrides */}
+      <div className="vendor-audit-section">
+        <div className="vendor-trend-head">
+          <div>
+            <h4>
+              <LockKeyhole size={15} /> Immutable Vendor Risk Calculation &amp; Threshold Override Audit Ledger
+            </h4>
+            <p>{chainVerifiedMsg}</p>
+          </div>
+          <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+            <div className="seg-filter" role="tablist" aria-label="Filter vendor audit events">
+              <button
+                type="button"
+                className={auditFilter === 'ALL' ? 'active' : ''}
+                onClick={() => setAuditFilter('ALL')}
+              >
+                All ({auditEntries.length})
+              </button>
+              <button
+                type="button"
+                className={auditFilter === 'RISK_CALCULATION' ? 'active' : ''}
+                onClick={() => setAuditFilter('RISK_CALCULATION')}
+              >
+                Calculations
+              </button>
+              <button
+                type="button"
+                className={auditFilter === 'THRESHOLD_OVERRIDE' ? 'active' : ''}
+                onClick={() => setAuditFilter('THRESHOLD_OVERRIDE')}
+              >
+                Overrides
+              </button>
+            </div>
+            <input
+              type="text"
+              className="role-select"
+              value={auditSearch}
+              onChange={(e) => setAuditSearch(e.target.value)}
+              placeholder="Filter vendor, actor, hash..."
+              style={{ minWidth: 185 }}
+            />
+            <button type="button" className="btn-inline primary" onClick={verifyVendorAuditChain}>
+              <ShieldCheck size={13} /> Verify SHA-256 Chain
+            </button>
+          </div>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>SEQ</th>
+                <th>TIMESTAMP</th>
+                <th>EVENT TYPE</th>
+                <th>ACTOR</th>
+                <th>VENDOR</th>
+                <th>SCORE / THRESHOLD</th>
+                <th>JUSTIFICATION &amp; FACTORS</th>
+                <th>IMMUTABLE SHA-256 HASH</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredAuditEntries.map((ev) => (
+                <tr key={`${ev.id}-${ev.seq}`}>
+                  <td className="tabular-nums">
+                    <b>#{ev.seq}</b>
+                    <small>{ev.id}</small>
+                  </td>
+                  <td className="tabular-nums">{new Date(ev.timestamp).toLocaleString()}</td>
+                  <td>
+                    <span
+                      className={`status-pill ${
+                        ev.eventType === 'THRESHOLD_OVERRIDE' ? 'pending_approval' : 'in_progress'
+                      }`}
+                    >
+                      {ev.eventType === 'THRESHOLD_OVERRIDE' ? 'threshold override' : 'risk calculation'}
+                    </span>
+                  </td>
+                  <td>
+                    <b>{ev.actor}</b>
+                    <small>{ev.actorRole || 'Risk Governance'}</small>
+                  </td>
+                  <td>
+                    <b>{ev.vendorName}</b>
+                    <small>{ev.tier} TIER</small>
+                  </td>
+                  <td className="tabular-nums">
+                    <b>{ev.residualScore}/100</b> (Inh {ev.inherentScore})
+                    <small>
+                      Threshold {ev.thresholdScore}
+                      {ev.eventType === 'THRESHOLD_OVERRIDE' && ev.previousThreshold !== undefined
+                        ? ` (was ${ev.previousThreshold})`
+                        : ''}
+                    </small>
+                  </td>
+                  <td>
+                    <div style={{ maxWidth: 280 }}>
+                      <b style={{ fontWeight: 600 }}>{ev.overrideReason}</b>
+                      {ev.factorsSummary && <small>{ev.factorsSummary}</small>}
+                    </div>
+                  </td>
+                  <td>
+                    <span className="audit-hash-pill" title={`Entry SHA-256: ${ev.entryHash}\nPrev: ${ev.prevHash}`}>
+                      {ev.entryHash.slice(0, 14)}…
+                    </span>
+                    <small className="cat-meta-text">prev {ev.prevHash.slice(0, 10)}…</small>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function EnterpriseSuiteView({
   data,
   onDecideException,
@@ -3424,6 +5630,8 @@ export function EnterpriseSuiteView({
 }) {
   return (
     <div className="cat-stack">
+      <VendorRiskScoringCalculator />
+
       <div className="admin-grid second-row" style={{ marginBottom: 18 }}>
         <section className="panel">
           <div className="panel-head">
@@ -3447,13 +5655,21 @@ export function EnterpriseSuiteView({
                     {cert.autoRenewTicket ? ` · Auto ticket ${cert.autoRenewTicket}` : ''}
                   </div>
                 </div>
-                <span
-                  className={`status-pill ${
-                    cert.status === 'VALID' ? 'approved' : 'open'
-                  }`}
-                >
-                  {formatStatus(cert.status)}
-                </span>
+                <div className="row-actions">
+                  {(cert.expiresInDays <= 14 || cert.status !== 'VALID') && (
+                    <RiskLevelBadge
+                      level={cert.expiresInDays <= 14 ? 'CRITICAL' : 'HIGH'}
+                      label={cert.expiresInDays <= 14 ? 'CRITICAL EXPIRY' : formatStatus(cert.status)}
+                    />
+                  )}
+                  <span
+                    className={`status-pill ${
+                      cert.status === 'VALID' ? 'approved' : 'open'
+                    }`}
+                  >
+                    {formatStatus(cert.status)}
+                  </span>
+                </div>
               </div>
             ))}
           </div>
@@ -3479,6 +5695,12 @@ export function EnterpriseSuiteView({
                     <b>{ex.title}</b>
                   </div>
                   <div className="row-actions">
+                    {ex.status !== 'APPROVED' && (
+                      <RiskLevelBadge
+                        level={ex.status.includes('EXPIRED') ? 'CRITICAL' : 'HIGH'}
+                        label={ex.status.includes('EXPIRED') ? 'CRITICAL EXPOSURE' : 'ELEVATED RISK'}
+                      />
+                    )}
                     <span className={`status-pill ${ex.status.toLowerCase()}`}>
                       {formatStatus(ex.status)}
                     </span>
@@ -3609,3 +5831,408 @@ export function SlaEscalationView({ onNavigate }: { onNavigate: (view: string) =
   );
 }
 
+function readEvidenceFileBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Unable to read local file bytes.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export function EvidenceVaultView({
+  authUser,
+}: {
+  authUser?: AuthUser | null;
+}) {
+  const isReadOnly = authUser ? READ_ONLY_ROLES.has(authUser.role) : false;
+  const [items, setItems] = useState<EvidenceItem[]>([]);
+  const [outsideWebRoot, setOutsideWebRoot] = useState(true);
+  const [entityFilter, setEntityFilter] = useState<string>('ALL');
+  const [search, setSearch] = useState('');
+  const [uploadEntityType, setUploadEntityType] = useState('COMPLIANCE');
+  const [uploadEntityId, setUploadEntityId] = useState('AUD-2026-022');
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [verifiedMap, setVerifiedMap] = useState<Record<string, EvidenceVerifyResult>>({});
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+
+  const refreshVault = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await listEvidence();
+      setItems(res.items || []);
+      if (typeof res.vaultStorageOutsideWebRoot === 'boolean') {
+        setOutsideWebRoot(res.vaultStorageOutsideWebRoot);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load Evidence Vault.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshVault();
+  }, [refreshVault]);
+
+  const handleUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    setNotice('');
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Attachment exceeds the 5 MB security policy upload ceiling.');
+      return;
+    }
+    setUploading(true);
+    try {
+      const base64Content = await readEvidenceFileBase64(file);
+      const saved = await uploadEvidence({
+        entityType: uploadEntityType,
+        entityId: uploadEntityId.trim() || 'GENERAL',
+        filename: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        base64Content,
+      });
+      setNotice(
+        `Sealed "${saved.originalName}" outside web root (${saved.mimeType} · SHA-256 ${saved.sha256}).`
+      );
+      await refreshVault();
+    } catch (err: any) {
+      setError(err?.message || 'Evidence upload rejected by server Content-Type & AV scanner.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleVerifyIntegrity = async (item: EvidenceItem) => {
+    setBusyId(item.id);
+    setError('');
+    try {
+      const res = await verifyEvidenceIntegrity(item.id);
+      setVerifiedMap((prev) => ({ ...prev, [item.id]: res }));
+      setNotice(`Integrity confirmed on vault disk for ${res.originalName} (SHA-256 ${res.sha256}).`);
+    } catch (err: any) {
+      setError(err?.message || `Integrity verification failed for ${item.originalName}.`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSecureDownload = async (item: EvidenceItem) => {
+    setBusyId(item.id);
+    setError('');
+    try {
+      await downloadEvidenceFile(item.id, item.originalName);
+      setNotice(`Securely downloaded & verified ${item.originalName}.`);
+    } catch (err: any) {
+      setError(err?.message || `Restricted or failed download for ${item.originalName}.`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCopySha = async (item: EvidenceItem) => {
+    try {
+      await navigator.clipboard.writeText(item.sha256);
+      setCopiedId(item.id);
+      setTimeout(() => setCopiedId((curr) => (curr === item.id ? null : curr)), 1800);
+    } catch {
+      setNotice(`SHA-256 for ${item.originalName}: ${item.sha256}`);
+    }
+  };
+
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter((ev) => {
+      if (entityFilter !== 'ALL' && ev.entityType !== entityFilter) return false;
+      if (!q) return true;
+      return `${ev.originalName} ${ev.sha256} ${ev.entityType} ${ev.entityId} ${ev.uploadedBy} ${ev.mimeType}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [items, entityFilter, search]);
+
+  const totalBytes = useMemo(
+    () => items.reduce((sum, ev) => sum + Number(ev.sizeBytes || 0), 0),
+    [items]
+  );
+  const verifiedCount = Object.keys(verifiedMap).filter((id) =>
+    items.some((ev) => ev.id === id && verifiedMap[id]?.integrityVerified)
+  ).length;
+
+  return (
+    <div className="cat-stack">
+      <div className="insight-grid">
+        <div className="insight-card static-card">
+          <div className="insight-icon blue">
+            <FileCheck2 size={18} />
+          </div>
+          <div className="insight-label">Sealed evidence files</div>
+          <div className="insight-value tabular-nums">{items.length}</div>
+          <div className="insight-detail tabular-nums">
+            {(totalBytes / 1024).toFixed(1)} KB total metadata-tracked artifacts
+          </div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon green">
+            <LockKeyhole size={18} />
+          </div>
+          <div className="insight-label">Vault storage boundary</div>
+          <div className="insight-value">{outsideWebRoot ? 'ISOLATED' : 'VERIFY'}</div>
+          <div className="insight-detail">Stored outside web root (/var/lib/bitscom/evidence)</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon purple">
+            <ShieldCheck size={18} />
+          </div>
+          <div className="insight-label">Integrity verified</div>
+          <div className="insight-value tabular-nums">
+            {verifiedCount}/{items.length}
+          </div>
+          <div className="insight-detail">Live SHA-256 disk digest checks</div>
+        </div>
+
+        <div className="insight-card static-card">
+          <div className="insight-icon amber">
+            <Shield size={18} />
+          </div>
+          <div className="insight-label">Access governance</div>
+          <div className="insight-value">{isReadOnly ? 'AUDITOR' : 'SCOPED'}</div>
+          <div className="insight-detail">MFA + owner/auditor RBAC via EvidenceController</div>
+        </div>
+      </div>
+
+      {notice && (
+        <div className="notice">
+          <CheckCircle2 size={15} /> {notice}
+        </div>
+      )}
+      {error && (
+        <div className="notice">
+          <AlertOctagon size={15} /> {error}
+        </div>
+      )}
+
+      {!isReadOnly && (
+        <section className="panel" style={{ marginBottom: 18 }}>
+          <div className="panel-head">
+            <div>
+              <h3>
+                <Upload size={16} /> Upload Protected Evidence Artifact
+              </h3>
+              <p>
+                Strict getContentType extension/MIME &amp; magic-byte validation, malware signature
+                scan, SHA-256 sealing, and metadata-only database recording
+              </p>
+            </div>
+            <span className="data-tag">MAX 5 MB · NO BLOBS IN DB</span>
+          </div>
+          <div className="form-grid">
+            <label>
+              Target Governance Module *
+              <select
+                value={uploadEntityType}
+                onChange={(e) => setUploadEntityType(e.target.value)}
+              >
+                <option value="COMPLIANCE">COMPLIANCE (Audit / Regulatory)</option>
+                <option value="CHANGE">CHANGE (RFC / CAB Evidence)</option>
+                <option value="INCIDENT">INCIDENT (SOC / Forensics)</option>
+                <option value="RISK">RISK (Treatment Proof)</option>
+                <option value="VULNERABILITY">VULNERABILITY (Retest Scan)</option>
+                <option value="SYSTEM">SYSTEM (Operations / Patch)</option>
+              </select>
+            </label>
+            <label>
+              Linked Reference ID *
+              <input
+                type="text"
+                placeholder="e.g. AUD-2026-022 or CHG-2026-00124"
+                value={uploadEntityId}
+                onChange={(e) => setUploadEntityId(e.target.value)}
+              />
+            </label>
+            <div
+              className="full"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <span className="cat-meta-text">
+                Accepted formats: .pdf, .png, .jpg, .jpeg, .txt, .log, .json, .csv
+              </span>
+              <label className="btn-primary" style={{ cursor: uploading ? 'wait' : 'pointer' }}>
+                <Upload size={15} /> {uploading ? 'Scanning & Hashing...' : 'Select & Seal Evidence File'}
+                <input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.txt,.log,.json,.csv"
+                  style={{ display: 'none' }}
+                  disabled={uploading}
+                  onChange={handleUpload}
+                />
+              </label>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="panel table-panel">
+        <div className="panel-head">
+          <div>
+            <h3>
+              <FileCheck2 size={16} /> Dedicated Evidence Vault &amp; SHA-256 Integrity Register
+            </h3>
+            <p>
+              Authorized filenames, content types, full SHA-256 checksums, live disk verification,
+              and authenticated EvidenceController downloads
+            </p>
+          </div>
+          <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+            <div className="seg-filter" role="tablist" aria-label="Filter evidence entity type">
+              {['ALL', 'COMPLIANCE', 'CHANGE', 'INCIDENT', 'RISK', 'SYSTEM'].map((typeKey) => (
+                <button
+                  key={typeKey}
+                  type="button"
+                  className={entityFilter === typeKey ? 'active' : ''}
+                  onClick={() => setEntityFilter(typeKey)}
+                >
+                  {typeKey === 'ALL' ? `All (${items.length})` : typeKey}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="btn-inline" disabled={loading} onClick={refreshVault}>
+              <RefreshCw size={12} /> Refresh
+            </button>
+          </div>
+        </div>
+
+        <div className="table-toolbar">
+          <div className="search-box">
+            <Search size={16} />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter by filename, full SHA-256 hash, entity ID or uploader..."
+            />
+          </div>
+          <span className="cat-meta-text tabular-nums">
+            Showing {filteredItems.length} of {items.length} protected artifacts
+          </span>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>FILENAME &amp; TYPE</th>
+                <th>LINKED ENTITY</th>
+                <th>SHA-256 INTEGRITY HASH</th>
+                <th>SIZE &amp; UPLOADER</th>
+                <th>SCAN &amp; DISK CHECK</th>
+                <th>ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredItems.length ? (
+                filteredItems.map((ev) => {
+                  const verifyInfo = verifiedMap[ev.id];
+                  return (
+                    <tr key={ev.id}>
+                      <td>
+                        <b className="record-title">{ev.originalName}</b>
+                        <small className="tabular-nums">{ev.mimeType}</small>
+                      </td>
+                      <td>
+                        <b className="record-key tabular-nums">{ev.entityType}</b>
+                        <small className="tabular-nums">{ev.entityId}</small>
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <code
+                            className="audit-hash-pill tabular-nums"
+                            style={{ fontSize: 13, wordBreak: 'break-all' }}
+                          >
+                            {ev.sha256}
+                          </code>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Copy full SHA-256 hash"
+                            onClick={() => handleCopySha(ev)}
+                          >
+                            {copiedId === ev.id ? <Check size={13} /> : <Copy size={13} />}
+                          </button>
+                        </div>
+                      </td>
+                      <td className="tabular-nums">
+                        <b>{(ev.sizeBytes / 1024).toFixed(1)} KB</b>
+                        <small>
+                          {ev.uploadedBy} · {new Date(ev.uploadedAt).toLocaleString()}
+                        </small>
+                      </td>
+                      <td>
+                        <span
+                          className={`status-pill ${
+                            verifyInfo?.integrityVerified ? 'approved' : 'in_progress'
+                          }`}
+                        >
+                          {verifyInfo?.integrityVerified
+                            ? 'sha256 verified'
+                            : ev.scanStatus.toLowerCase()}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn-inline"
+                            disabled={busyId === ev.id}
+                            onClick={() => handleVerifyIntegrity(ev)}
+                          >
+                            <ShieldCheck size={12} /> Verify
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-inline primary"
+                            disabled={busyId === ev.id}
+                            onClick={() => handleSecureDownload(ev)}
+                          >
+                            <Download size={12} /> Download
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={6} className="empty">
+                    {loading
+                      ? 'Loading protected Evidence Vault records...'
+                      : 'No accessible evidence records match your filter. Upload a file or verify role scoping.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

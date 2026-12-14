@@ -1,5 +1,6 @@
 import { authHeaders } from './auth';
 import { CabApproval, CabChangeItem, ComplianceFramework } from './api';
+import type { CabAgendaPack, MasterChangeCalendarData, StandardChangeTemplate } from './changeApi';
 
 export type ImplementationPhase = {
   phase: string;
@@ -65,6 +66,7 @@ export type BlackoutWindow = {
   id: string;
   title: string;
   window: string;
+  type?: string;
   scope: string;
   reason: string;
 };
@@ -236,6 +238,15 @@ export type EnterpriseOverviewData = {
     actualEnd?: string | null;
     auditsCount?: number;
   })[];
+  standardChangeCatalog?: StandardChangeTemplate[];
+  cabAgenda?: CabAgendaPack;
+  changeCalendar?: MasterChangeCalendarData;
+  changePolicyMeta?: {
+    goNoGoChecklist: { id: string; label: string }[];
+    securityChecks: string[];
+    verificationAreas: { key: string; label: string; check: string }[];
+    pirQuestions: { key: string; label: string }[];
+  };
   blackoutWindows: BlackoutWindow[];
   cmdbAssets: CmdbAsset[];
   dependencyFlow: DependencyNode[];
@@ -522,12 +533,29 @@ export async function runDeploymentPreflight(): Promise<{ ranAt: string; checks:
   return r.json();
 }
 
-export async function listEvidence(entityType?: string, entityId?: string): Promise<{ items: EvidenceItem[] }> {
+export type EvidenceListResponse = {
+  vaultStorageOutsideWebRoot?: boolean;
+  auditorVerifiedAccess?: boolean;
+  items: EvidenceItem[];
+};
+
+export type EvidenceVerifyResult = {
+  id: string;
+  originalName: string;
+  sha256: string;
+  sizeBytes: number;
+  integrityVerified: boolean;
+  vaultStorageOutsideWebRoot: boolean;
+};
+
+const EVID_API = (import.meta.env.VITE_API_BASE || '') + '/api/evidence';
+
+export async function listEvidence(entityType?: string, entityId?: string): Promise<EvidenceListResponse> {
   const params = new URLSearchParams();
   if (entityType) params.set('entityType', entityType);
   if (entityId) params.set('entityId', entityId);
   const qs = params.toString();
-  const r = await fetch(`${API_V1}/evidence${qs ? `?${qs}` : ''}`, {
+  const r = await fetch(`${EVID_API}${qs ? `?${qs}` : ''}`, {
     headers: await authHeaders(),
   });
   if (!r.ok) throw new Error(await extractError(r, `Evidence list unavailable (${r.status})`));
@@ -541,7 +569,7 @@ export async function uploadEvidence(payload: {
   mimeType: string;
   base64Content: string;
 }): Promise<EvidenceItem> {
-  const r = await fetch(`${API_V1}/evidence`, {
+  const r = await fetch(`${EVID_API}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify(payload),
@@ -550,8 +578,16 @@ export async function uploadEvidence(payload: {
   return r.json();
 }
 
+export async function verifyEvidenceIntegrity(id: string): Promise<EvidenceVerifyResult> {
+  const r = await fetch(`${EVID_API}/${encodeURIComponent(id)}/verify`, {
+    headers: await authHeaders(),
+  });
+  if (!r.ok) throw new Error(await extractError(r, `Evidence integrity check failed (${r.status})`));
+  return r.json();
+}
+
 export async function downloadEvidenceFile(id: string, filename: string): Promise<void> {
-  const r = await fetch(`${API_V1}/evidence/${encodeURIComponent(id)}/download`, {
+  const r = await fetch(`${EVID_API}/${encodeURIComponent(id)}/download`, {
     headers: await authHeaders(),
   });
   if (!r.ok) throw new Error(await extractError(r, `Evidence download failed (${r.status})`));

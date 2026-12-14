@@ -31,6 +31,10 @@ export type WorkRecord = {
   compliancePct?: number;
   backupVerified?: boolean;
   category?: string;
+  taskKey?: string | null;
+  taskDomain?: string | null;
+  mandatorySteps?: string[];
+  taskMetadata?: Record<string, string | number | boolean> | null;
   workflowStep?: number;
   isOverdue?: boolean;
   daysOverdue?: number;
@@ -72,9 +76,58 @@ export type CabApproval = {
   id: string;
   stage: string;
   approver: string;
+  approverRole?: string;
   decision: string;
   comments: string;
+  conditions?: string;
   decidedAt: string;
+};
+
+export type ChangeRiskMatrixResult = {
+  factors: {
+    systemTier: number;
+    serviceOutage: number;
+    rollbackComplexity: number;
+    securityDataScope: number;
+  };
+  score: number;
+  level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  routingTier: string;
+  routingSummary: string;
+  requiredApprovers: string[];
+  cabQuorum: number;
+  requiresFullCab: boolean;
+  requiresDrStandby: boolean;
+  escalationRules?: string[];
+};
+
+export type ChangeAffectedAssetItem = {
+  assetId: string;
+  assetName: string;
+  environment: string;
+  ipHostname: string;
+  criticalityTier: string;
+};
+
+export type ChangePirRecord = {
+  outcome: 'COMPLETED_AS_PLANNED' | 'COMPLETED_WITH_DEVIATION' | 'ROLLED_BACK' | 'FAILED';
+  startedOnTime: boolean;
+  endedWithinWindow: boolean;
+  appHealthPassed: boolean;
+  coreReconciliation: 'YES' | 'NO' | 'NA';
+  siemLogsNormal: boolean;
+  assessmentAnswers?: Record<string, boolean>;
+  cmdbUpdated?: boolean;
+  rootCauseSummary: string;
+  correctiveActions: string;
+  incidentId?: string;
+  signOffs: {
+    changeManager: string;
+    infoSecRep: string;
+    systemOwner: string;
+  };
+  completedBy?: string;
+  completedAt?: string;
 };
 
 export type CabChangeItem = {
@@ -83,19 +136,50 @@ export type CabChangeItem = {
   title: string;
   description: string;
   changeType: string;
+  changeCategory?: string;
   status: string;
   priority: string;
   businessService?: string;
   affectedSystem?: string;
   affectedAssets?: string;
+  affectedAssetsList?: ChangeAffectedAssetItem[];
   requester: string;
   implementer?: string;
+  currentStateDesc?: string;
+  proposedStateDesc?: string;
+  expectedDowntimeMinutes?: number;
+  dependencies?: string;
+  inherentRisk?: string;
+  residualRisk?: string;
   riskScore?: number;
+  riskLevel?: string;
+  riskMatrix?: ChangeRiskMatrixResult | null;
   backupVerified: boolean;
+  backupSnapshotRef?: string;
+  backoutTriggerTime?: string;
+  rollbackDuration?: string;
+  uatSignoffRef?: string;
+  securityClearanceId?: string;
+  postChangeValidation?: string;
+  regulatoryFlag?: boolean;
+  regulatoryScope?: string;
+  freezeChecked?: boolean;
+  freezeStatus?: string;
+  drStandbyConfirmed?: boolean;
+  goNoGoStatus?: string;
+  goNoGoChecklist?: Record<string, boolean>;
+  validationResult?: string | null;
+  validatorId?: string | null;
+  screeningDecision?: string | null;
+  screeningNotes?: string | null;
+  downtimeMinutes?: number;
   plannedStart?: string;
   plannedEnd?: string;
   implementationResult?: string;
   postReview?: string;
+  retrospectiveFindings?: string;
+  linkedFailureIncident?: string;
+  pir?: ChangePirRecord | null;
   approvals?: CabApproval[];
   nextStage?: string;
   workflowStep?: number;

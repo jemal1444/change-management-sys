@@ -18,12 +18,21 @@ import {
 
 type AuthScreenProps = {
   bootstrapRequired: boolean;
+  envAdminConfigured?: boolean;
+  hasRegisteredUsers?: boolean;
   onAuthenticated: (user: AuthUser) => void;
 };
 
-export function AuthScreen({ bootstrapRequired, onAuthenticated }: AuthScreenProps) {
+export function AuthScreen({
+  bootstrapRequired,
+  envAdminConfigured = false,
+  hasRegisteredUsers = true,
+  onAuthenticated,
+}: AuthScreenProps) {
   const [mode, setMode] = useState<'MAIN' | 'MFA_CHALLENGE' | 'BOOTSTRAP_MFA_CONFIRM'>('MAIN');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(
+    !bootstrapRequired && envAdminConfigured && !hasRegisteredUsers ? 'director@bank.local' : ''
+  );
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -90,7 +99,14 @@ export function AuthScreen({ bootstrapRequired, onAuthenticated }: AuthScreenPro
         onAuthenticated(res.user);
       }
     } catch (err: any) {
-      setError(err?.message || 'Invalid email or password.');
+      const baseMsg = err?.message || 'Invalid email or password.';
+      if (envAdminConfigured && !hasRegisteredUsers) {
+        setError(
+          `${baseMsg} Sign in as director@bank.local (or admin@bank.local) using your Settings -> Secrets BITSCOM_ADMIN_PASSWORD value, or clear BITSCOM_ADMIN_PASSWORD and restart to claim a new admin password.`
+        );
+      } else {
+        setError(baseMsg);
+      }
     } finally {
       setBusy(false);
     }
@@ -333,10 +349,46 @@ export function AuthScreen({ bootstrapRequired, onAuthenticated }: AuthScreenPro
               <div className="eyebrow">AUTHENTICATED BANKING ACCESS</div>
               <h1>Sign in to BITSCOM</h1>
               <p>
-                Sign in with your RBAC credentials. Permissions, SoD rules, and immutable audit logs
-                are enforced server-side.
+                BITSCOM is an enterprise Banking IT &amp; Cybersecurity Governance platform covering
+                Change/CAB approvals, Incident/SOC response, Risk, Patch, Vulnerability, CMDB, and
+                Compliance workflows.
               </p>
             </div>
+
+            {envAdminConfigured && (
+              <div className="notice" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                <span>
+                  Environment admin login is active for <b>director@bank.local</b> or{' '}
+                  <b>admin@bank.local</b> using your configured <code>BITSCOM_ADMIN_PASSWORD</code>{' '}
+                  secret in Settings &rarr; Secrets
+                  {!hasRegisteredUsers
+                    ? ' (clear BITSCOM_ADMIN_PASSWORD and restart to claim a new first-run admin account).'
+                    : ', or sign in with a provisioned RBAC user email.'}
+                </span>
+                <div className="row-actions">
+                  <button
+                    type="button"
+                    className="btn-inline"
+                    onClick={() => {
+                      setEmail('director@bank.local');
+                      setError('');
+                    }}
+                  >
+                    director@bank.local
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-inline"
+                    onClick={() => {
+                      setEmail('admin@bank.local');
+                      setError('');
+                    }}
+                  >
+                    admin@bank.local
+                  </button>
+                </div>
+              </div>
+            )}
 
             {error && (
               <div className="notice">
@@ -351,7 +403,7 @@ export function AuthScreen({ bootstrapRequired, onAuthenticated }: AuthScreenPro
                 type="email"
                 required
                 autoFocus
-                placeholder="user@bank.local"
+                placeholder={envAdminConfigured ? 'director@bank.local' : 'user@bank.local'}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />

@@ -14,6 +14,7 @@ import {
   RBAC_ROLE_LIST,
   revokeToken,
   signSessionToken,
+  updateSessionMfaVerified,
   verifyPassword,
   verifySessionToken,
   verifyTotpCode,
@@ -21,9 +22,31 @@ import {
 import { createImmutableAuditLedger } from './server/audit.js';
 import { createDbManager } from './server/db.js';
 import { createEvidenceVault } from './server/evidence.js';
-import { detectBlackoutAndScheduleCollision, getRequiredCabQuorum } from './server/policy.js';
+import {
+  BANKING_FREEZE_WINDOWS,
+  calculateChangeRiskMatrix,
+  detectBlackoutAndScheduleCollision,
+  detectMasterCalendarConflicts,
+  evaluateMandatoryEscalationRules,
+  getRequiredCabQuorum,
+  GO_NO_GO_CHECKLIST_ITEMS,
+  IS_SECURITY_CHECK_ITEMS,
+  isCoreBankingChange,
+  PIR_ASSESSMENT_QUESTIONS,
+  POST_IMPL_VERIFICATION_AREAS,
+  simulateCalendarWindow,
+  STANDARD_CHANGE_CATALOG,
+} from './server/policy.js';
 import { createConnectorDispatcher } from './server/connectors.js';
 import { createBackgroundWorkers } from './server/workers.js';
+import { AuthSecurityService } from './server/security/AuthSecurityService.js';
+import { MfaAuthorizationFilter } from './server/security/MfaAuthorizationFilter.js';
+import { MfaController } from './server/security/MfaController.js';
+import { EvidenceController } from './server/EvidenceController.js';
+import {
+  createInitialPlatformData,
+  registerEnterprisePlatformRoutes,
+} from './server/enterprisePlatform.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,6 +62,8 @@ app.use((_req, res, next) => {
   next();
 });
 app.use('/api/v1/evidence', express.json({ limit: '8mb' }));
+app.use('/api/evidence', express.json({ limit: '8mb' }));
+app.use('/api/files', express.json({ limit: '8mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
@@ -48,7 +73,10 @@ const BACKUP_DIR = path.join(DATA_DIR, 'backups');
 
 const dbManager = createDbManager({ migrationsDir: path.join(__dirname, 'database', 'migrations') });
 const connectorDispatcher = createConnectorDispatcher();
-const evidenceVault = createEvidenceVault({ dataDir: DATA_DIR });
+const evidenceVault = createEvidenceVault({
+  dataDir: DATA_DIR,
+  queryDb: (sql, params) => dbManager.query(sql, params),
+});
 const auditLedger = createImmutableAuditLedger({
   dataDir: DATA_DIR,
   queryDb: (sql, params) => dbManager.query(sql, params),
@@ -57,6 +85,10 @@ const auditLedger = createImmutableAuditLedger({
       connectorDispatcher.dispatch('INT-SIEM', 'AUDIT_EVENT', ev).catch(() => {});
     }
   },
+});
+const evidenceController = new EvidenceController({
+  evidenceVault,
+  auditLedger,
 });
 
 const rbacUsers = [];
@@ -79,6 +111,7 @@ const CLOSED_STATUSES = new Set(['CLOSED', 'RESOLVED', 'REJECTED']);
 const CHANGE_TYPES = new Set([
   'STANDARD',
   'NORMAL',
+  'EXPEDITED',
   'MAJOR',
   'EMERGENCY',
   'SECURITY',
@@ -94,6 +127,33 @@ const APPROVAL_STAGES = ['SECURITY', 'BUSINESS', 'TECHNICAL', 'CAB'];
 
 const nowIso = (offsetMinutes = 0) =>
   new Date(Date.now() + offsetMinutes * 60_000).toISOString();
+
+const utcFutureSafeIso = (daysAhead, utcHour, utcMinute = 0) => {
+  const dt = new Date(
+    Date.UTC(
+      new Date().getUTCFullYear(),
+      new Date().getUTCMonth(),
+      new Date().getUTCDate() + daysAhead,
+      utcHour,
+      utcMinute,
+      0,
+      0
+    )
+  );
+  // Step forward past monthly payroll freeze (25-28) or year-end blackout (Dec 29-Jan 3) or Sunday DR (02-06 UTC)
+  let guard = 0;
+  while (guard < 12) {
+    const d = dt.getUTCDate();
+    const m = dt.getUTCMonth();
+    const inPayroll = d >= 25 && d <= 28;
+    const inYec = (m === 11 && d >= 29) || (m === 0 && d <= 3);
+    const inSundayDr = dt.getUTCDay() === 0 && utcHour >= 2 && utcHour < 6;
+    if (!inPayroll && !inYec && !inSundayDr) break;
+    dt.setUTCDate(dt.getUTCDate() + 1);
+    guard += 1;
+  }
+  return dt.toISOString();
+};
 
 const utcDateHourIso = (daysAgo, utcHour, utcMinute = 15) => {
   const now = new Date();
@@ -891,6 +951,7 @@ const changeScheduled1Id = '33333333-3333-4333-8333-333333333333';
 const changeScheduled2Id = '44444444-4444-4444-8444-444444444444';
 const changeFailed1Id = '55555555-5555-4555-8555-555555555555';
 const changeCompleted1Id = '66666666-6666-4666-8666-666666666666';
+const changeEmergency1Id = '77777777-7777-4777-8777-777777777777';
 
 const changes = [
   {
@@ -899,30 +960,50 @@ const changes = [
     title: 'CBS Oracle database quarterly patch',
     description: 'Apply quarterly security patch set update on primary and DR Oracle RAC nodes.',
     changeType: 'CORE_BANKING',
+    changeCategory: 'Database',
     status: 'PENDING_APPROVAL',
     priority: 'HIGH',
     businessService: 'Core Banking',
     affectedSystem: 'CBS Oracle Cluster',
-    affectedAssets: 'CBS-DB-PROD-01, CBS-DB-DR-01',
+    affectedAssets: 'CBS-DB-PROD-01 (10.10.20.11), CBS-DB-DR-01 (10.20.20.11)',
+    affectedAssetsList: [
+      { assetId: 'CI-CBS-DB-01', assetName: 'CBS-DB-PROD-01', environment: 'PROD', ipHostname: '10.10.20.11', criticalityTier: 'TIER-0' },
+      { assetId: 'CI-CBS-DB-DR', assetName: 'CBS-DB-DR-01', environment: 'DR', ipHostname: '10.20.20.11', criticalityTier: 'TIER-0' },
+    ],
     requester: 'db-ops-lead',
     implementer: 'dba-team',
     businessOwner: 'core-banking-head',
     technicalOwner: 'infra-head',
     businessJustification: 'Quarterly regulatory security compliance and vulnerability remediation.',
-    implementationPlan: 'Switchover node 1, patch binaries, run datapatch, failback and validate.',
+    implementationPlan: '1. Switchover RAC node 1 (15m). 2. Apply Oracle PSU 19.24 binaries (45m). 3. Run datapatch & failback (30m).',
     testPlan: 'Verify GL reconciliation batch and ATM authorization round-trip in UAT.',
     testEvidenceRef: 'EVD-2026-0091',
+    uatSignoffRef: 'UAT-2026-CBS-041',
+    securityClearanceId: 'SEC-CLR-2026-088',
+    backupSnapshotRef: 'RMAN-SNAP-CBS-20261213',
     rollbackPlan: 'Restore pre-patch ZFS snapshot and revert ORACLE_HOME symlink.',
+    backoutTriggerTime: 'T+45 mins or datapatch validation error > 0',
+    rollbackDuration: '20 mins',
+    postChangeValidation: 'Oracle alert log clean, Data Guard lag < 1s, GL trial balance verified.',
     backupVerified: true,
+    regulatoryFlag: true,
+    regulatoryScope: 'Financial ledger integrity & Central Bank operational resilience',
+    freezeChecked: true,
+    freezeStatus: 'CLEAR',
+    drStandbyConfirmed: true,
     securityImpact: 'Closes 4 high-severity CVEs in DB listener and TLS stack.',
     businessImpact: 'Zero downtime expected via rolling RAC patch; 15-min degraded throughput risk.',
     riskScore: 12,
-    plannedStart: nowIso(60 * 36),
-    plannedEnd: nowIso(60 * 40),
+    riskLevel: 'HIGH',
+    riskMatrix: calculateChangeRiskMatrix({ systemTier: 4, serviceOutage: 2, rollbackComplexity: 3, securityDataScope: 3, changeType: 'CORE_BANKING' }),
+    plannedStart: utcFutureSafeIso(2, 9, 0),
+    plannedEnd: utcFutureSafeIso(2, 12, 0),
     actualStart: null,
     actualEnd: null,
+    downtimeMinutes: 0,
     implementationResult: null,
     postReview: null,
+    pir: null,
     createdAt: nowIso(-60 * 18),
     updatedAt: nowIso(-60 * 2),
   },
@@ -932,30 +1013,50 @@ const changes = [
     title: 'Enforce TLS 1.3 & mTLS on SWIFT payment gateway',
     description: 'Upgrade partner ingress cipher policy and enforce mutual TLS client certificates.',
     changeType: 'SECURITY',
+    changeCategory: 'Payment Switch',
     status: 'PENDING_APPROVAL',
     priority: 'CRITICAL',
     businessService: 'Payment Gateway',
     affectedSystem: 'SWIFT Alliance Gateway',
-    affectedAssets: 'SWIFT-GW-01, FGT-DMZ-01',
+    affectedAssets: 'SWIFT-GW-01 (10.12.4.18), FGT-DMZ-01 (172.16.1.2)',
+    affectedAssetsList: [
+      { assetId: 'CI-SWF-01', assetName: 'SWIFT-GW-01', environment: 'PROD', ipHostname: '10.12.4.18', criticalityTier: 'TIER-0' },
+      { assetId: 'CI-FW-DMZ', assetName: 'FGT-DMZ-01', environment: 'PROD', ipHostname: '172.16.1.2', criticalityTier: 'TIER-0' },
+    ],
     requester: 'netsec-lead',
     implementer: 'payments-infra',
     businessOwner: 'treasury-ops',
     technicalOwner: 'ciso-office',
     businessJustification: 'Eliminate legacy TLS 1.1 fallback identified in RSK-2026-00042.',
-    implementationPlan: 'Stage mTLS profile on standby gateway, cutover DNS VIP, verify clearing test.',
+    implementationPlan: '1. Stage mTLS profile on standby gateway (20m). 2. Cutover DNS VIP (10m). 3. Verify ISO 20022 clearing probe (20m).',
     testPlan: 'End-to-end ISO 20022 test message exchange with clearing sandbox.',
     testEvidenceRef: 'EVD-2026-0118',
+    uatSignoffRef: 'UAT-2026-SWF-019',
+    securityClearanceId: 'SEC-CLR-2026-104',
+    backupSnapshotRef: 'FGT-CFG-EXP-20261213',
     rollbackPlan: 'Revert ingress SSL policy profile on FGT-DMZ-01 within 3 minutes.',
+    backoutTriggerTime: 'T+10 mins or any SWIFT RMA handshake failure',
+    rollbackDuration: '3 mins',
+    postChangeValidation: 'Zero TLS downgrade alerts in SIEM; SWIFT FIN ACK latency < 450ms.',
     backupVerified: true,
+    regulatoryFlag: true,
+    regulatoryScope: 'SWIFT CSP 2026 & PCI-DSS zone encryption',
+    freezeChecked: true,
+    freezeStatus: 'CLEAR',
+    drStandbyConfirmed: true,
     securityImpact: 'Closes high-risk transport downgrade exposure.',
     businessImpact: 'Requires partner certificate validation during cutover.',
     riskScore: 14,
-    plannedStart: nowIso(60 * 60),
-    plannedEnd: nowIso(60 * 63),
+    riskLevel: 'CRITICAL',
+    riskMatrix: calculateChangeRiskMatrix({ systemTier: 4, serviceOutage: 3, rollbackComplexity: 3, securityDataScope: 4, changeType: 'SECURITY' }),
+    plannedStart: utcFutureSafeIso(4, 13, 0),
+    plannedEnd: utcFutureSafeIso(4, 15, 30),
     actualStart: null,
     actualEnd: null,
+    downtimeMinutes: 0,
     implementationResult: null,
     postReview: null,
+    pir: null,
     createdAt: nowIso(-60 * 26),
     updatedAt: nowIso(-60 * 1),
   },
@@ -965,11 +1066,16 @@ const changes = [
     title: 'Digital banking Kubernetes ingress autoscaler tuning',
     description: 'Increase API gateway pod burst ceiling and tune connection pool timeouts.',
     changeType: 'DIGITAL_BANKING',
+    changeCategory: 'Digital Channels & API',
     status: 'SCHEDULED',
     priority: 'HIGH',
     businessService: 'Digital Banking',
     affectedSystem: 'Mobile & Web API Gateway',
     affectedAssets: 'API-GW-PROD, K8S-INGRESS-01',
+    affectedAssetsList: [
+      { assetId: 'CI-API-GW', assetName: 'API-GW-PROD', environment: 'PROD', ipHostname: '10.14.8.10', criticalityTier: 'TIER-1' },
+      { assetId: 'CI-K8S-ING', assetName: 'K8S-INGRESS-01', environment: 'PROD', ipHostname: '10.14.8.20', criticalityTier: 'TIER-1' },
+    ],
     requester: 'sre-lead',
     implementer: 'platform-eng',
     businessOwner: 'digital-channels',
@@ -978,17 +1084,32 @@ const changes = [
     implementationPlan: 'Roll out updated HPA and Envoy upstream timeout config via GitOps.',
     testPlan: 'Load test 8,500 RPS in staging with synthetic payment traffic.',
     testEvidenceRef: 'EVD-2026-0122',
+    uatSignoffRef: 'UAT-2026-DIG-072',
+    securityClearanceId: 'SEC-CLR-2026-112',
+    backupSnapshotRef: 'GITOPS-TAG-v4.18.2',
     rollbackPlan: 'ArgoCD instant rollback to release v4.18.2.',
+    backoutTriggerTime: 'T+15 mins or HTTP 5xx rate > 0.5%',
+    rollbackDuration: '2 mins',
+    postChangeValidation: 'Synthetic login & fund transfer probes < 180ms p99.',
     backupVerified: true,
+    regulatoryFlag: false,
+    regulatoryScope: 'None',
+    freezeChecked: true,
+    freezeStatus: 'CLEAR',
+    drStandbyConfirmed: false,
     securityImpact: 'No new external exposure; preserves WAF rate limits.',
     businessImpact: 'Improves mobile app login & transfer latency under peak load.',
     riskScore: 6,
-    plannedStart: nowIso(60 * 18),
-    plannedEnd: nowIso(60 * 20),
+    riskLevel: 'LOW',
+    riskMatrix: calculateChangeRiskMatrix({ systemTier: 3, serviceOutage: 1, rollbackComplexity: 1, securityDataScope: 1, changeType: 'DIGITAL_BANKING' }),
+    plannedStart: utcFutureSafeIso(1, 8, 0),
+    plannedEnd: utcFutureSafeIso(1, 10, 0),
     actualStart: null,
     actualEnd: null,
+    downtimeMinutes: 0,
     implementationResult: null,
     postReview: null,
+    pir: null,
     createdAt: nowIso(-60 * 72),
     updatedAt: nowIso(-60 * 4),
   },
@@ -998,11 +1119,16 @@ const changes = [
     title: 'PAM Vault automated rotation onboarding for batch accounts',
     description: 'Onboard 14 core banking service accounts into CyberArk automated password rotation.',
     changeType: 'INFRASTRUCTURE',
+    changeCategory: 'OS & Middleware',
     status: 'SCHEDULED',
     priority: 'MEDIUM',
     businessService: 'Identity & IAM',
     affectedSystem: 'Enterprise PAM Vault',
     affectedAssets: 'PAM-VAULT-01, CBS-BATCH-01',
+    affectedAssetsList: [
+      { assetId: 'CI-PAM-01', assetName: 'PAM-VAULT-01', environment: 'PROD', ipHostname: '10.10.30.5', criticalityTier: 'TIER-1' },
+      { assetId: 'CI-BATCH-01', assetName: 'CBS-BATCH-01', environment: 'PROD', ipHostname: '10.10.20.44', criticalityTier: 'TIER-0' },
+    ],
     requester: 'iam-engineer',
     implementer: 'iam-ops',
     businessOwner: 'it-risk-owner',
@@ -1011,17 +1137,32 @@ const changes = [
     implementationPlan: 'Enable Dual-Account rotation on non-critical batch jobs first, then EOD jobs.',
     testPlan: 'Verify automated credential check-out before EOD settlement batch.',
     testEvidenceRef: 'EVD-2026-0129',
+    uatSignoffRef: 'UAT-2026-IAM-015',
+    securityClearanceId: 'SEC-CLR-2026-119',
+    backupSnapshotRef: 'PAM-VAULT-BK-20261213',
     rollbackPlan: 'Switch service account credential provider back to static sealed secret.',
+    backoutTriggerTime: 'T+20 mins or batch scheduler auth failure',
+    rollbackDuration: '8 mins',
+    postChangeValidation: 'Test automated dual-account checkout and verify SIEM audit events.',
     backupVerified: true,
+    regulatoryFlag: true,
+    regulatoryScope: 'ISO 27001 A.9 privileged access & Central Bank IAM controls',
+    freezeChecked: true,
+    freezeStatus: 'CLEAR',
+    drStandbyConfirmed: false,
     securityImpact: 'Eliminates static long-lived privileged credentials.',
     businessImpact: 'Low risk; scheduled outside EOD settlement window.',
     riskScore: 8,
-    plannedStart: nowIso(60 * 72),
-    plannedEnd: nowIso(60 * 75),
+    riskLevel: 'MEDIUM',
+    riskMatrix: calculateChangeRiskMatrix({ systemTier: 2, serviceOutage: 2, rollbackComplexity: 2, securityDataScope: 2, changeType: 'INFRASTRUCTURE' }),
+    plannedStart: utcFutureSafeIso(3, 14, 0),
+    plannedEnd: utcFutureSafeIso(3, 16, 30),
     actualStart: null,
     actualEnd: null,
+    downtimeMinutes: 0,
     implementationResult: null,
     postReview: null,
+    pir: null,
     createdAt: nowIso(-60 * 96),
     updatedAt: nowIso(-60 * 6),
     version: 1,
@@ -1032,11 +1173,15 @@ const changes = [
     title: 'Core ATM switch firmware hotfix v7.4',
     description: 'Upgrade HSM message-format handler on primary ATM switch.',
     changeType: 'CORE_BANKING',
+    changeCategory: 'Payment Switch',
     status: 'FAILED',
     priority: 'CRITICAL',
     businessService: 'Card & ATM Switching',
     affectedSystem: 'ATM Switch Primary',
     affectedAssets: 'ATM-SW-PROD-01',
+    affectedAssetsList: [
+      { assetId: 'CI-ATM-01', assetName: 'ATM-SW-PROD-01', environment: 'PROD', ipHostname: '10.12.9.10', criticalityTier: 'TIER-0' },
+    ],
     requester: 'card-ops-lead',
     implementer: 'switch-vendor-eng',
     businessOwner: 'retail-cards',
@@ -1045,17 +1190,49 @@ const changes = [
     implementationPlan: 'Pause node B, apply firmware, resume and validate PIN verification.',
     testPlan: 'Test ATM withdrawal & balance inquiry on test terminal.',
     testEvidenceRef: 'EVD-2026-0084',
+    uatSignoffRef: 'UAT-2026-ATM-009',
+    securityClearanceId: 'SEC-CLR-2026-071',
+    backupSnapshotRef: 'ATM-SW-FW-7.3.9-IMG',
     rollbackPlan: 'Failover to node A and reflash firmware v7.3.9.',
+    backoutTriggerTime: 'T+15 mins or PIN checksum error > 1%',
+    rollbackDuration: '12 mins',
+    postChangeValidation: 'ISO 8583 authorization rate >= 99.9% and HSM PIN block verify pass.',
     backupVerified: true,
+    regulatoryFlag: true,
+    regulatoryScope: 'PCI-DSS HSM key boundary & retail payment availability',
+    freezeChecked: true,
+    freezeStatus: 'CLEAR',
+    drStandbyConfirmed: true,
     securityImpact: 'HSM key slot integrity unaffected.',
     businessImpact: '4-minute degraded ATM response before automated rollback.',
     riskScore: 16,
+    riskLevel: 'CRITICAL',
+    riskMatrix: calculateChangeRiskMatrix({ systemTier: 4, serviceOutage: 4, rollbackComplexity: 4, securityDataScope: 4, changeType: 'CORE_BANKING' }),
     plannedStart: nowIso(-60 * 40),
     plannedEnd: nowIso(-60 * 38),
     actualStart: nowIso(-60 * 40),
     actualEnd: nowIso(-60 * 39),
+    downtimeMinutes: 4,
     implementationResult: 'ROLLED BACK: Node B failed HSM PIN-block checksum validation; automated failover to Node A restored service in 4 min.',
     postReview: 'Vendor hotfix v7.4.1 requested; RCA logged and test harness updated.',
+    pir: {
+      outcome: 'ROLLED_BACK',
+      startedOnTime: true,
+      endedWithinWindow: true,
+      appHealthPassed: true,
+      coreReconciliation: 'YES',
+      siemLogsNormal: true,
+      rootCauseSummary: 'Node B HSM firmware v7.4 had mismatched LMK key-check-value padding for EMV TLV tags.',
+      correctiveActions: 'Failover restored v7.3.9 in 4 mins; vendor patched build v7.4.1 scheduled for UAT HSM regression.',
+      incidentId: 'INC-2026-00108',
+      signOffs: {
+        changeManager: 'change-mgr@bank.local',
+        infoSecRep: 'sec-officer@bank.local',
+        systemOwner: 'payments-head@bank.local',
+      },
+      completedBy: 'change-mgr@bank.local',
+      completedAt: nowIso(-60 * 36),
+    },
     createdAt: nowIso(-60 * 120),
     updatedAt: nowIso(-60 * 38),
   },
@@ -1065,11 +1242,16 @@ const changes = [
     title: 'OpenSSL 3.x security hotfix on payment reverse proxies',
     description: 'Patch CVE-2026-1192 across external payment proxy fleet.',
     changeType: 'SECURITY',
+    changeCategory: 'Security Patch',
     status: 'COMPLETED',
     priority: 'HIGH',
     businessService: 'Payment Gateway',
     affectedSystem: 'Payment Edge Proxies',
     affectedAssets: 'PAY-PROXY-01, PAY-PROXY-02',
+    affectedAssetsList: [
+      { assetId: 'CI-PRX-01', assetName: 'PAY-PROXY-01', environment: 'PROD', ipHostname: '172.16.4.11', criticalityTier: 'TIER-1' },
+      { assetId: 'CI-PRX-02', assetName: 'PAY-PROXY-02', environment: 'PROD', ipHostname: '172.16.4.12', criticalityTier: 'TIER-1' },
+    ],
     requester: 'vuln-mgmt',
     implementer: 'netsec-ops',
     businessOwner: 'payments-head',
@@ -1078,19 +1260,186 @@ const changes = [
     implementationPlan: 'Rolling drain and package upgrade across proxy pair.',
     testPlan: 'TLS handshake & payment webhook verification.',
     testEvidenceRef: 'EVD-2026-0102',
+    uatSignoffRef: 'UAT-2026-PRX-031',
+    securityClearanceId: 'SEC-CLR-2026-095',
+    backupSnapshotRef: 'VM-SNAP-PRX-20261212',
     rollbackPlan: 'Revert VM snapshot.',
+    backoutTriggerTime: 'T+10 mins or webhook timeout > 500ms',
+    rollbackDuration: '4 mins',
+    postChangeValidation: 'Qualys rescan clean; payment webhook TLS 1.3 handshake verified.',
     backupVerified: true,
+    regulatoryFlag: true,
+    regulatoryScope: 'PCI-DSS vulnerability patching within SLA',
+    freezeChecked: true,
+    freezeStatus: 'CLEAR',
+    drStandbyConfirmed: false,
     securityImpact: 'Fully mitigates CVE-2026-1192.',
     businessImpact: 'Zero customer impact during rolling upgrade.',
     riskScore: 5,
+    riskLevel: 'LOW',
+    riskMatrix: calculateChangeRiskMatrix({ systemTier: 2, serviceOutage: 1, rollbackComplexity: 1, securityDataScope: 1, changeType: 'SECURITY' }),
     plannedStart: nowIso(-60 * 16),
     plannedEnd: nowIso(-60 * 14),
     actualStart: nowIso(-60 * 16),
     actualEnd: nowIso(-60 * 15),
+    downtimeMinutes: 0,
     implementationResult: 'SUCCESS: Both edge nodes patched and verified against Qualys scan.',
     postReview: 'Completed within maintenance window with zero errors.',
+    pir: {
+      outcome: 'COMPLETED_AS_PLANNED',
+      startedOnTime: true,
+      endedWithinWindow: true,
+      appHealthPassed: true,
+      coreReconciliation: 'NA',
+      siemLogsNormal: true,
+      rootCauseSummary: 'Planned CVE-2026-1192 remediation executed cleanly with zero downtime.',
+      correctiveActions: 'None required.',
+      incidentId: '',
+      signOffs: {
+        changeManager: 'change-mgr@bank.local',
+        infoSecRep: 'sec-officer@bank.local',
+        systemOwner: 'netsec-lead@bank.local',
+      },
+      completedBy: 'netsec-ops@bank.local',
+      completedAt: nowIso(-60 * 14),
+    },
     createdAt: nowIso(-60 * 72),
     updatedAt: nowIso(-60 * 14),
+  },
+  {
+    id: changeEmergency1Id,
+    changeKey: 'CHG-2026-E9M10234',
+    title: 'Emergency ECAB: Core firewall BGP session flap containment rule',
+    description: 'Apply emergency peer prefix filter and BFD timer hardening following upstream ISP BGP flap.',
+    changeType: 'EMERGENCY',
+    changeCategory: 'Network & Firewall',
+    status: 'VERIFYING',
+    priority: 'CRITICAL',
+    businessService: 'Digital Banking',
+    affectedSystem: 'Core Perimeter Routers & DMZ Firewall',
+    affectedAssets: 'EDGE-RTR-01, FGT-DMZ-01',
+    affectedAssetsList: [
+      { assetId: 'CI-RTR-01', assetName: 'EDGE-RTR-01', environment: 'PROD', ipHostname: '172.16.0.1', criticalityTier: 'TIER-0' },
+      { assetId: 'CI-FW-DMZ', assetName: 'FGT-DMZ-01', environment: 'PROD', ipHostname: '172.16.1.2', criticalityTier: 'TIER-0' },
+    ],
+    requester: 'soc-lead',
+    implementer: 'netsec-ops',
+    businessOwner: 'digital-channels',
+    technicalOwner: 'netsec-lead',
+    businessJustification: 'ECAB-authorized emergency stabilization during live mobile banking packet loss.',
+    implementationPlan: '1. Export edge BGP config. 2. Apply RPKI strict prefix filter & 300ms BFD timers. 3. Validate dual-homed failover.',
+    testPlan: 'Verify redundant ISP transit convergence and ATM/POS link stability.',
+    testEvidenceRef: 'EVD-2026-0141',
+    uatSignoffRef: 'ECAB-WAIVER-2026-04',
+    securityClearanceId: 'ECAB-SEC-2026-019',
+    backupSnapshotRef: 'EDGE-RTR-CFG-PRE-ECAB',
+    rollbackPlan: 'Execute rollback replace command to archived BGP peer-group config.',
+    backoutTriggerTime: 'Immediate if primary transit route table drops below 95%',
+    rollbackDuration: '2 mins',
+    postChangeValidation: 'Zero BGP resets over 30m; synthetic mobile banking probe 100% green.',
+    backupVerified: true,
+    regulatoryFlag: true,
+    regulatoryScope: 'Central bank critical channel continuity',
+    freezeChecked: true,
+    freezeStatus: 'ECAB_OVERRIDE',
+    drStandbyConfirmed: true,
+    securityImpact: 'Enforces RPKI origin validation against route hijacks.',
+    businessImpact: 'Restored mobile banking gateway availability from 94.2% to 100%.',
+    riskScore: 13,
+    riskLevel: 'HIGH',
+    riskMatrix: calculateChangeRiskMatrix({ systemTier: 3, serviceOutage: 3, rollbackComplexity: 3, securityDataScope: 4, changeType: 'EMERGENCY' }),
+    plannedStart: nowIso(-60 * 5),
+    plannedEnd: nowIso(-60 * 4),
+    actualStart: nowIso(-60 * 5),
+    actualEnd: nowIso(-60 * 4.2),
+    downtimeMinutes: 2,
+    implementationResult: 'SUCCESS: BGP BFD stabilized; packet loss dropped to 0.00%. Retrospective PIR pending ECAB sign-off.',
+    postReview: null,
+    retrospectiveFindings: null,
+    pir: null,
+    createdAt: nowIso(-60 * 6),
+    updatedAt: nowIso(-60 * 4),
+  },
+  {
+    id: '88888888-8888-4888-8888-888888888888',
+    changeKey: 'CHG-2026-F1X98210',
+    title: 'Expedited: CBS GL regulatory settlement mapping table patch',
+    description: 'Time-sensitive central bank NBE regulatory reporting patch to CBS settlement mapping engine.',
+    changeType: 'EXPEDITED',
+    changeCategory: 'Core Banking',
+    status: 'SCHEDULED',
+    priority: 'HIGH',
+    businessService: 'Core Banking',
+    affectedSystem: 'CBS Ledger Settlement Engine',
+    affectedAssets: 'CBS-APP-PROD-01 (10.10.18.21), CBS-DB-PROD-01',
+    affectedAssetsList: [
+      { assetId: 'CI-CBS-APP-01', assetName: 'CBS-APP-PROD-01', environment: 'PROD', ipHostname: '10.10.18.21', criticalityTier: 'TIER-0' },
+      { assetId: 'CI-CBS-DB-01', assetName: 'CBS-DB-PROD-01', environment: 'PROD', ipHostname: '10.10.20.11', criticalityTier: 'TIER-0' },
+    ],
+    requester: 'compliance-lead',
+    implementer: 'cbs-release-eng',
+    businessOwner: 'core-banking-head',
+    technicalOwner: 'cbs-arch-lead',
+    currentStateDesc: 'Legacy GL reporting taxonomy missing NBE directive 2026-Q4 clearing sub-codes.',
+    proposedStateDesc: 'Updated ISO 20022 settlement taxonomy active with zero ledger rounding variance.',
+    expectedDowntimeMinutes: 5,
+    dependencies: 'CBS Oracle Cluster, SWIFT Alliance Gateway',
+    businessJustification: 'Time-sensitive NBE regulatory directive effective Friday cycle.',
+    implementationPlan: '1. Export settlement config (5m). 2. Deploy mapping hotfix (15m). 3. Reconcile trial GL balance (15m).',
+    testPlan: 'Verify NBE trial balance and GL posting idempotency in UAT mirror.',
+    testEvidenceRef: 'EVD-2026-0155',
+    uatSignoffRef: 'UAT-2026-EXP-012',
+    securityClearanceId: 'SEC-CLR-2026-130',
+    backupSnapshotRef: 'CBS-APP-SNAP-20261214',
+    rollbackPlan: 'Revert settlement mapping JAR & runbook config via Blue/Green toggle.',
+    backoutTriggerTime: 'T+15 mins or GL checksum mismatch > 0',
+    rollbackDuration: '5 mins',
+    postChangeValidation: 'GL debit/credit balance zero variance & NBE report generation green.',
+    backupVerified: true,
+    regulatoryFlag: true,
+    regulatoryScope: 'NBE financial reporting directive & CBS ledger integrity',
+    freezeChecked: true,
+    freezeStatus: 'CLEAR',
+    drStandbyConfirmed: true,
+    goNoGoStatus: 'PENDING',
+    goNoGoChecklist: {
+      'GNG-01': true,
+      'GNG-02': true,
+      'GNG-03': true,
+      'GNG-04': true,
+      'GNG-05': true,
+      'GNG-06': true,
+      'GNG-07': true,
+      'GNG-08': true,
+      'GNG-09': false,
+      'GNG-10': false,
+      'GNG-11': false,
+      'GNG-12': true,
+    },
+    securityImpact: 'Read/write scope limited to NBE taxonomy codes; audit trail verified.',
+    businessImpact: 'Scheduled during low-volume morning window; overlaps CBS Oracle PSU slot — requires reschedule.',
+    riskScore: 10,
+    riskLevel: 'MEDIUM',
+    riskMatrix: calculateChangeRiskMatrix({
+      systemTier: 4,
+      serviceOutage: 2,
+      rollbackComplexity: 2,
+      securityDataScope: 2,
+      changeType: 'EXPEDITED',
+      changeCategory: 'Core Banking',
+      businessService: 'Core Banking',
+      affectedSystem: 'CBS Ledger Settlement Engine',
+    }),
+    plannedStart: utcFutureSafeIso(2, 10, 0),
+    plannedEnd: utcFutureSafeIso(2, 12, 30),
+    actualStart: null,
+    actualEnd: null,
+    downtimeMinutes: 0,
+    implementationResult: null,
+    postReview: null,
+    pir: null,
+    createdAt: nowIso(-60 * 10),
+    updatedAt: nowIso(-60 * 1),
   },
 ];
 
@@ -1102,6 +1451,7 @@ const changeApprovals = new Map([
         id: crypto.randomUUID(),
         stage: 'SECURITY',
         approver: 'is-sec-reviewer',
+        approverRole: 'IS Security Officer',
         decision: 'APPROVE',
         comments: 'Oracle PSU CVE coverage and Data Guard rollback verified.',
         decidedAt: nowIso(-60 * 8),
@@ -1110,6 +1460,7 @@ const changeApprovals = new Map([
         id: crypto.randomUUID(),
         stage: 'BUSINESS',
         approver: 'core-banking-head',
+        approverRole: 'Change Manager',
         decision: 'APPROVE',
         comments: 'Window avoids end-of-day batch.',
         decidedAt: nowIso(-60 * 6),
@@ -1118,6 +1469,7 @@ const changeApprovals = new Map([
         id: crypto.randomUUID(),
         stage: 'TECHNICAL',
         approver: 'infra-head',
+        approverRole: 'IS Security Manager',
         decision: 'APPROVE',
         comments: 'UAT GL reconciliation test evidence validated.',
         decidedAt: nowIso(-60 * 3),
@@ -1131,6 +1483,7 @@ const changeApprovals = new Map([
         id: crypto.randomUUID(),
         stage: 'SECURITY',
         approver: 'ciso-office',
+        approverRole: 'IS Security Officer',
         decision: 'APPROVE',
         comments: 'mTLS enforcement meets SWIFT CSP 2026 mandate.',
         decidedAt: nowIso(-60 * 5),
@@ -1139,6 +1492,7 @@ const changeApprovals = new Map([
         id: crypto.randomUUID(),
         stage: 'BUSINESS',
         approver: 'treasury-ops',
+        approverRole: 'Change Manager',
         decision: 'APPROVE',
         comments: 'Partner cutover confirmed for Saturday window.',
         decidedAt: nowIso(-60 * 4),
@@ -1147,6 +1501,7 @@ const changeApprovals = new Map([
         id: crypto.randomUUID(),
         stage: 'TECHNICAL',
         approver: 'payments-arch-head',
+        approverRole: 'IS Security Manager',
         decision: 'APPROVE',
         comments: 'Sandbox ISO 20022 mTLS test passed.',
         decidedAt: nowIso(-60 * 2),
@@ -1157,6 +1512,20 @@ const changeApprovals = new Map([
   [changeScheduled2Id, []],
   [changeFailed1Id, []],
   [changeCompleted1Id, []],
+  [
+    changeEmergency1Id,
+    [
+      {
+        id: crypto.randomUUID(),
+        stage: 'CAB',
+        approver: 'ciso-director@bank.local',
+        approverRole: 'IS Security Director',
+        decision: 'APPROVE',
+        comments: 'ECAB verbal authorization logged for immediate BGP containment.',
+        decidedAt: nowIso(-60 * 5.2),
+      },
+    ],
+  ],
 ]);
 
 const changeAudits = new Map([
@@ -1358,8 +1727,24 @@ function sanitizeUser(u) {
   };
 }
 
+const ENV_ADMIN_PLACEHOLDERS = new Set([
+  'change-me',
+  'changeme',
+  'placeholder',
+  'your_password',
+  'your-password',
+  'replace-me',
+  'replace_me',
+]);
+
+function getConfiguredEnvAdminPassword() {
+  const raw = (process.env.BITSCOM_ADMIN_PASSWORD || '').trim();
+  if (!raw || ENV_ADMIN_PLACEHOLDERS.has(raw.toLowerCase())) return '';
+  return raw;
+}
+
 function isBootstrapRequired() {
-  if (process.env.BITSCOM_ADMIN_PASSWORD && process.env.BITSCOM_ADMIN_PASSWORD.length > 0) {
+  if (getConfiguredEnvAdminPassword().length > 0) {
     return false;
   }
   return !rbacUsers.some((u) => u.active !== false && ADMIN_ROLES.has(u.role));
@@ -1376,7 +1761,7 @@ function optionalSessionUser(req) {
   if (!token) return null;
   const claims = verifySessionToken(token);
   if (!claims || claims.tokenType !== 'SESSION') return null;
-  if (claims.sub === 'env-admin' && process.env.BITSCOM_ADMIN_PASSWORD) {
+  if (claims.sub === 'env-admin' && getConfiguredEnvAdminPassword()) {
     return {
       id: 'env-admin',
       email: claims.email || 'director@bank.local',
@@ -1384,6 +1769,7 @@ function optionalSessionUser(req) {
       role: 'IS Security Director',
       department: 'IS Security',
       mfaEnabled: Boolean(claims.mfaVerified),
+      mfaVerified: Boolean(claims.mfaVerified),
       jti: claims.jti,
     };
   }
@@ -1396,13 +1782,27 @@ function optionalSessionUser(req) {
   };
 }
 
+const SELF_SERVICE_AUTH_PATHS = new Set([
+  '/api/auth/logout',
+  '/api/auth/mfa/enroll',
+  '/api/auth/mfa/activate',
+  '/api/v1/auth/logout',
+  '/api/v1/auth/mfa/enroll',
+  '/api/v1/auth/mfa/activate',
+]);
+
 function requireAuth(req, res, next) {
   const user = optionalSessionUser(req);
   if (!user) {
     return res.status(401).json({ error: 'Authentication required. Sign in to BITSCOM first.' });
   }
   req.authUser = user;
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !canMutateOperation(user.role)) {
+  const normalizedPath = String(req.originalUrl || req.path || '').split('?')[0];
+  if (
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+    !SELF_SERVICE_AUTH_PATHS.has(normalizedPath) &&
+    !canMutateOperation(user.role)
+  ) {
     auditLedger.append({
       actor: user.email,
       actorRole: user.role,
@@ -1418,6 +1818,8 @@ function requireAuth(req, res, next) {
   }
   return next();
 }
+
+const mfaAuthorizationFilter = new MfaAuthorizationFilter({ auditLedger });
 
 function requireAdmin(req, res, next) {
   if (!req.authUser || !canManageUsersOrBackups(req.authUser.role)) {
@@ -1448,17 +1850,21 @@ app.get('/api/health', (_req, res) => {
 // Built-in BITSCOM Auth, Password Hashing (scrypt), TOTP MFA & Session Routes
 // ============================================================================
 
-app.get('/api/v1/auth/status', (req, res) => {
+function handleAuthStatus(req, res) {
   const user = optionalSessionUser(req);
+  const envAdminConfigured = getConfiguredEnvAdminPassword().length > 0;
+  const hasRegisteredUsers = rbacUsers.some((u) => u.active !== false);
   res.json({
     bootstrapRequired: isBootstrapRequired(),
+    envAdminConfigured,
+    hasRegisteredUsers,
     authenticated: Boolean(user),
     user,
     availableRoles: RBAC_ROLE_LIST,
   });
-});
+}
 
-app.post('/api/v1/auth/bootstrap', (req, res) => {
+function handleAuthBootstrap(req, res) {
   if (!isBootstrapRequired()) {
     return res.status(409).json({ error: 'Initial administrator has already been claimed.' });
   }
@@ -1474,7 +1880,7 @@ app.post('/api/v1/auth/bootstrap', (req, res) => {
     return res.status(400).json({ error: 'Administrator password must be at least 10 characters.' });
   }
 
-  const mfaSecret = enableMfa ? generateTotpSecret() : null;
+  const enrollment = enableMfa ? authSecurityService.generateEnrollment(email) : null;
   const adminUser = {
     id: crypto.randomUUID(),
     email,
@@ -1483,7 +1889,7 @@ app.post('/api/v1/auth/bootstrap', (req, res) => {
     department: 'IS Security Governance',
     passwordHash: hashPassword(password),
     mfaEnabled: false,
-    mfaSecretPending: mfaSecret,
+    mfaSecretPending: enrollment ? enrollment.secret : null,
     mfaSecret: null,
     active: true,
     lastLoginAt: nowIso(),
@@ -1512,53 +1918,84 @@ app.post('/api/v1/auth/bootstrap', (req, res) => {
 
   res.status(201).json({
     token,
-    user: sanitizeUser(adminUser),
-    mfaSetup: mfaSecret
-      ? { secret: mfaSecret, otpauthUri: buildOtpAuthUri(adminUser.email, mfaSecret) }
+    user: { ...sanitizeUser(adminUser), mfaVerified: false },
+    mfaSetup: enrollment
+      ? { secret: enrollment.secret, otpauthUri: enrollment.otpauthUri }
       : null,
   });
-});
+}
 
-app.post('/api/v1/auth/login', (req, res) => {
+function handleAuthLogin(req, res) {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
   if (!email || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
 
-  // Env-configured primary admin password override if set
-  const envPass = process.env.BITSCOM_ADMIN_PASSWORD || '';
+  // Env-configured primary admin password override if set (for director@bank.local / admin@bank.local)
+  const envPass = getConfiguredEnvAdminPassword();
   if (envPass && (email === 'director@bank.local' || email === 'admin@bank.local')) {
     const expectedDigest = crypto.createHash('sha256').update(envPass).digest();
     const actualDigest = crypto.createHash('sha256').update(password).digest();
     if (crypto.timingSafeEqual(expectedDigest, actualDigest)) {
+      let adminRecord = rbacUsers.find((u) => u.email === email);
+      if (!adminRecord) {
+        adminRecord = {
+          id: crypto.randomUUID(),
+          email,
+          displayName: 'IS Security Director',
+          role: 'IS Security Director',
+          department: 'IS Security Governance',
+          passwordHash: hashPassword(envPass),
+          mfaEnabled: false,
+          mfaSecretPending: null,
+          mfaSecret: null,
+          active: true,
+          lastLoginAt: nowIso(),
+          createdAt: nowIso(),
+        };
+        rbacUsers.push(adminRecord);
+      } else if (adminRecord.active === false) {
+        return res.status(401).json({ error: 'Account is deactivated.' });
+      }
+
+      if (adminRecord.mfaEnabled && adminRecord.mfaSecret) {
+        const mfaChallengeToken = authSecurityService.issueChallengeToken(adminRecord, 300);
+        auditLedger.append({
+          actor: adminRecord.email,
+          actorRole: adminRecord.role,
+          action: 'LOGIN_MFA_CHALLENGE',
+          resourceType: 'AUTH',
+          resourceId: adminRecord.id,
+          outcome: 'PENDING',
+          details: 'Environment admin secret verified; awaiting 6-digit TOTP MFA verification',
+        });
+        return res.json({ mfaRequired: true, mfaChallengeToken });
+      }
+
+      adminRecord.lastLoginAt = nowIso();
+      persistState();
+
       const token = signSessionToken({
-        sub: 'env-admin',
-        email,
-        role: 'IS Security Director',
+        sub: adminRecord.id,
+        email: adminRecord.email,
+        role: adminRecord.role,
         tokenType: 'SESSION',
         mfaVerified: false,
       });
       auditLedger.append({
-        actor: email,
-        actorRole: 'IS Security Director',
+        actor: adminRecord.email,
+        actorRole: adminRecord.role,
         action: 'LOGIN_SUCCESS',
         resourceType: 'AUTH',
-        resourceId: 'env-admin',
+        resourceId: adminRecord.id,
         outcome: 'SUCCESS',
         details: 'Authenticated via server environment administrator secret',
       });
       return res.json({
         token,
         mfaRequired: false,
-        user: {
-          id: 'env-admin',
-          email,
-          displayName: 'IS Security Director',
-          role: 'IS Security Director',
-          department: 'IS Security',
-          mfaEnabled: false,
-        },
+        user: { ...sanitizeUser(adminRecord), mfaVerified: false },
       });
     }
   }
@@ -1578,10 +2015,7 @@ app.post('/api/v1/auth/login', (req, res) => {
   }
 
   if (user.mfaEnabled && user.mfaSecret) {
-    const mfaChallengeToken = signSessionToken(
-      { sub: user.id, email: user.email, tokenType: 'MFA_CHALLENGE' },
-      300
-    );
+    const mfaChallengeToken = authSecurityService.issueChallengeToken(user, 300);
     auditLedger.append({
       actor: user.email,
       actorRole: user.role,
@@ -1615,61 +2049,39 @@ app.post('/api/v1/auth/login', (req, res) => {
     details: 'Signed session issued via scrypt password authentication',
   });
 
-  return res.json({ token, mfaRequired: false, user: sanitizeUser(user) });
+  return res.json({
+    token,
+    mfaRequired: false,
+    user: { ...sanitizeUser(user), mfaVerified: false },
+  });
+}
+
+const authSecurityService = new AuthSecurityService({
+  findUserById: (id) => rbacUsers.find((u) => u.id === id && u.active !== false),
+  signSessionToken,
+  verifySessionToken,
+  updateSessionMfaVerified,
+  persistState: () => persistState(),
+  auditLedger,
+  nowIso,
 });
 
-app.post('/api/v1/auth/mfa/verify', (req, res) => {
-  const challenge = String(req.body?.mfaChallengeToken || '');
-  const code = String(req.body?.code || '');
-  const claims = verifySessionToken(challenge);
-  if (!claims || claims.tokenType !== 'MFA_CHALLENGE') {
-    return res.status(401).json({ error: 'Expired or invalid MFA challenge.' });
-  }
-  const user = rbacUsers.find((u) => u.id === claims.sub && u.active !== false);
-  if (!user || !user.mfaSecret || !verifyTotpCode(user.mfaSecret, code)) {
-    auditLedger.append({
-      actor: claims.email || 'unknown',
-      actorRole: user?.role || 'UNKNOWN',
-      action: 'MFA_VERIFY_FAILED',
-      resourceType: 'AUTH',
-      resourceId: claims.sub,
-      outcome: 'DENIED',
-      details: 'Invalid 6-digit TOTP verification code',
-    });
-    return res.status(401).json({ error: 'Invalid 6-digit TOTP authenticator code.' });
-  }
-
-  user.lastLoginAt = nowIso();
-  persistState();
-  const token = signSessionToken({
-    sub: user.id,
-    email: user.email,
-    role: user.role,
-    tokenType: 'SESSION',
-    mfaVerified: true,
-  });
-
-  auditLedger.append({
-    actor: user.email,
-    actorRole: user.role,
-    action: 'LOGIN_MFA_SUCCESS',
-    resourceType: 'AUTH',
-    resourceId: user.id,
-    outcome: 'SUCCESS',
-    details: 'TOTP MFA verified; full banking session issued',
-  });
-
-  return res.json({ token, user: sanitizeUser(user) });
+const mfaController = new MfaController({
+  authSecurityService,
+  findUserById: (id) => rbacUsers.find((u) => u.id === id && u.active !== false),
+  extractBearerToken,
+  signSessionToken,
+  updateSessionMfaVerified,
+  persistState: () => persistState(),
+  auditLedger,
+  sanitizeUser,
 });
 
-// Protect all operational /api/v1/* endpoints below this line
-app.use('/api/v1/', requireAuth);
-
-app.get('/api/v1/auth/me', (req, res) => {
+function handleAuthMe(req, res) {
   res.json({ user: req.authUser });
-});
+}
 
-app.post('/api/v1/auth/logout', (req, res) => {
+function handleAuthLogout(req, res) {
   revokeToken(req.authUser.jti);
   auditLedger.append({
     actor: req.authUser.email,
@@ -1681,44 +2093,51 @@ app.post('/api/v1/auth/logout', (req, res) => {
     details: 'Session token revoked server-side',
   });
   res.json({ loggedOut: true });
-});
+}
 
-app.post('/api/v1/auth/mfa/enroll', (req, res) => {
-  const user = rbacUsers.find((u) => u.id === req.authUser.id);
-  if (!user) return res.status(404).json({ error: 'Persisted user account required for MFA enrollment.' });
-  const secret = generateTotpSecret();
-  user.mfaSecretPending = secret;
-  persistState();
-  res.json({
-    secret,
-    otpauthUri: buildOtpAuthUri(user.email, secret),
-  });
-});
+app.get('/api/auth/status', handleAuthStatus);
+app.get('/api/v1/auth/status', handleAuthStatus);
+app.post('/api/auth/bootstrap', handleAuthBootstrap);
+app.post('/api/v1/auth/bootstrap', handleAuthBootstrap);
+app.post('/api/auth/login', handleAuthLogin);
+app.post('/api/v1/auth/login', handleAuthLogin);
+app.post('/api/auth/mfa/verify', mfaController.verify);
+app.post('/api/v1/auth/mfa/verify', mfaController.verify);
 
-app.post('/api/v1/auth/mfa/activate', (req, res) => {
-  const user = rbacUsers.find((u) => u.id === req.authUser.id);
-  if (!user || !user.mfaSecretPending) {
-    return res.status(400).json({ error: 'Start MFA enrollment first.' });
-  }
-  const code = String(req.body?.code || '');
-  if (!verifyTotpCode(user.mfaSecretPending, code)) {
-    return res.status(400).json({ error: 'Invalid 6-digit TOTP code for enrollment confirmation.' });
-  }
-  user.mfaSecret = user.mfaSecretPending;
-  user.mfaSecretPending = null;
-  user.mfaEnabled = true;
-  persistState();
-  auditLedger.append({
-    actor: user.email,
-    actorRole: user.role,
-    action: 'MFA_ENABLED',
-    resourceType: 'AUTH',
-    resourceId: user.id,
-    outcome: 'SUCCESS',
-    details: 'TOTP MFA activated on user account',
-  });
-  res.json({ user: sanitizeUser(user) });
-});
+app.get('/api/auth/me', requireAuth, handleAuthMe);
+app.post('/api/auth/logout', requireAuth, handleAuthLogout);
+app.post('/api/auth/mfa/enroll', requireAuth, mfaController.enroll);
+app.post('/api/auth/mfa/activate', requireAuth, mfaController.activate);
+
+// Protect all operational /api/v1/* endpoints below this line
+app.use('/api/v1/', requireAuth);
+
+app.get('/api/v1/auth/me', handleAuthMe);
+app.post('/api/v1/auth/logout', handleAuthLogout);
+app.post('/api/v1/auth/mfa/enroll', mfaController.enroll);
+app.post('/api/v1/auth/mfa/activate', mfaController.activate);
+
+// MfaAuthorizationFilter: strictly enforce mfaVerified=true on all sensitive banking API routes
+app.use('/api/v1/auth/users', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/changes', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/evidence', mfaAuthorizationFilter.enforce);
+app.use('/api/evidence', requireAuth, mfaAuthorizationFilter.enforce);
+app.use('/api/files', requireAuth, mfaAuthorizationFilter.enforce);
+app.use('/api/v1/deployment', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/workers', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/integrations', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/audit', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/soc', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/risks', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/workflow', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/enterprise/exceptions', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/enterprise/findings', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/enterprise/automations', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/enterprise/vulnerabilities', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/enterprise/problems', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/enterprise/readiness', mfaAuthorizationFilter.enforce);
+app.use('/api/v1/records', mfaAuthorizationFilter.enforceMutations);
+app.use('/api/v1/platform', mfaAuthorizationFilter.enforceMutations);
 
 app.get('/api/v1/auth/users', requireAdmin, (_req, res) => {
   res.json({ users: rbacUsers.map(sanitizeUser), roles: RBAC_ROLE_LIST });
@@ -2151,6 +2570,16 @@ app.post('/api/v1/records', (req, res) => {
   if (!RECORD_TYPES.has(type) || !title) {
     return res.status(400).json({ error: 'Valid type and non-blank title are required.' });
   }
+  const mandatorySteps = Array.isArray(body.mandatorySteps)
+    ? body.mandatorySteps.map((s) => String(s)).filter(Boolean)
+    : [];
+  const taskMetadata =
+    body.taskMetadata && typeof body.taskMetadata === 'object' && !Array.isArray(body.taskMetadata)
+      ? body.taskMetadata
+      : null;
+  const taskKey = body.taskKey ? String(body.taskKey).trim().slice(0, 64) : null;
+  const taskDomain = body.taskDomain ? String(body.taskDomain).trim().slice(0, 80) : null;
+
   const id = nextRecordId++;
   const status =
     body.status && RECORD_STATUSES.includes(String(body.status).toUpperCase())
@@ -2171,15 +2600,33 @@ app.post('/api/v1/records', (req, res) => {
     service: body.service ?? null,
     affectedAsset: body.affectedAsset ?? null,
     owner: body.owner ?? null,
-    requester: body.requester ?? null,
+    requester: body.requester ?? req.authUser?.email ?? null,
     dueDate: body.dueDate ?? null,
-    category: body.category ?? null,
-    workflowStep: Number.isFinite(Number(body.workflowStep)) ? Number(body.workflowStep) : 1,
+    category: body.category ?? taskDomain ?? null,
+    taskKey,
+    taskDomain,
+    mandatorySteps,
+    taskMetadata,
+    workflowStep: Number.isFinite(Number(body.workflowStep))
+      ? Number(body.workflowStep)
+      : Math.max(1, mandatorySteps.length ? 2 : 1),
     createdAt,
     updatedAt: createdAt,
     version: 0,
   };
   records.unshift(created);
+  auditLedger.append({
+    actor: req.authUser?.email || 'system@bank.local',
+    actorRole: req.authUser?.role || 'USER',
+    action: taskKey ? 'SERVICE_TASK_RECORD_CREATED' : 'RECORD_CREATED',
+    resourceType: type,
+    resourceId: recordKey,
+    outcome: 'SUCCESS',
+    details: taskKey
+      ? `${taskDomain || taskKey}: ${title} (${mandatorySteps.length} mandatory steps verified)`
+      : `${title}`,
+  });
+  persistState();
   res.status(201).json(created);
 });
 
@@ -2227,6 +2674,207 @@ app.delete('/api/v1/records/:id', (req, res) => {
   res.status(204).end();
 });
 
+function buildCabAgendaPack() {
+  const executedStatuses = new Set(['COMPLETED', 'FAILED', 'ROLLED_BACK', 'VERIFYING']);
+  const executed = changes.filter((c) => executedStatuses.has(c.status));
+  const successful = changes.filter((c) => c.status === 'COMPLETED');
+  const rolledBack = changes.filter((c) => c.status === 'ROLLED_BACK');
+  const failed = changes.filter((c) => c.status === 'FAILED');
+  const emergencyChanges = changes.filter((c) => c.changeType === 'EMERGENCY');
+  const highRiskWalkthroughs = changes.filter(
+    (c) =>
+      ['PENDING_APPROVAL', 'ASSESSMENT', 'APPROVED', 'DEFERRED'].includes(c.status) &&
+      (Number(c.riskScore || 0) >= 11 || ['HIGH', 'CRITICAL'].includes(c.priority))
+  );
+  const scheduleCandidates = changes.filter((c) =>
+    ['PENDING_APPROVAL', 'APPROVED', 'SCHEDULED', 'DEFERRED'].includes(c.status)
+  );
+  const scheduleConflictChecks = scheduleCandidates.map((c) => {
+    const collision = detectBlackoutAndScheduleCollision({
+      plannedStart: c.plannedStart,
+      plannedEnd: c.plannedEnd,
+      changeType: c.changeType,
+      affectedSystem: c.affectedSystem,
+      changeId: c.id,
+      existingChanges: changes,
+    });
+    return {
+      id: c.id,
+      changeKey: c.changeKey,
+      title: c.title,
+      affectedSystem: c.affectedSystem,
+      plannedStart: c.plannedStart,
+      plannedEnd: c.plannedEnd,
+      status: c.status,
+      freezeStatus: collision ? collision.code : c.freezeStatus || 'CLEAR',
+      conflictMessage: collision ? collision.message : 'Clear of EOD, payroll, year-end & peer CI collisions',
+    };
+  });
+  const votingQueue = changes
+    .filter((c) => ['PENDING_APPROVAL', 'DEFERRED'].includes(c.status))
+    .map((c) => {
+      const approvals = changeApprovals.get(c.id) || [];
+      const approvedStages = approvals
+        .filter((a) => a.decision === 'APPROVE' || a.decision === 'APPROVE_CONDITIONAL')
+        .map((a) => a.stage);
+      const nextStage = APPROVAL_STAGES.find((s) => !approvedStages.includes(s)) || 'CAB';
+      const cabVotes = approvals.filter(
+        (a) => a.stage === 'CAB' && (a.decision === 'APPROVE' || a.decision === 'APPROVE_CONDITIONAL')
+      ).length;
+      return {
+        ...c,
+        approvals,
+        nextStage,
+        cabVotesCount: cabVotes,
+        cabQuorumRequired: getRequiredCabQuorum(c),
+      };
+    });
+
+  return {
+    generatedAt: nowIso(),
+    agendaDurationMinutes: 60,
+    sections: [
+      {
+        order: 1,
+        title: "Review of Previous Week's Changes",
+        durationMinutes: 10,
+        summary: {
+          totalExecuted: executed.length,
+          successful: successful.length,
+          rolledBack: rolledBack.length,
+          failed: failed.length,
+          unauthorizedCount: 0,
+          incidentLinkedCount: changes.filter((c) => Boolean(c.linkedFailureIncident || c.pir?.incidentId)).length,
+        },
+        items: executed.map((c) => ({
+          id: c.id,
+          changeKey: c.changeKey,
+          title: c.title,
+          status: c.status,
+          riskScore: c.riskScore,
+          downtimeMinutes: c.downtimeMinutes || 0,
+          pirCompleted: Boolean(c.pir),
+          incidentRef: c.linkedFailureIncident || c.pir?.incidentId || null,
+        })),
+      },
+      {
+        order: 2,
+        title: 'Review of Emergency Changes (ECAB)',
+        durationMinutes: 10,
+        items: emergencyChanges.map((c) => ({
+          id: c.id,
+          changeKey: c.changeKey,
+          title: c.title,
+          status: c.status,
+          requester: c.requester,
+          implementer: c.implementer,
+          retrospectiveDone: Boolean(c.retrospectiveFindings || c.pir),
+          pirCompleted: Boolean(c.pir),
+          updatedAt: c.updatedAt,
+        })),
+      },
+      {
+        order: 3,
+        title: 'High & Critical Risk RFC Walkthroughs',
+        durationMinutes: 25,
+        items: highRiskWalkthroughs.map((c) => ({
+          id: c.id,
+          changeKey: c.changeKey,
+          title: c.title,
+          changeCategory: c.changeCategory || c.changeType,
+          riskScore: c.riskScore,
+          riskLevel: c.riskLevel || c.priority,
+          status: c.status,
+          uatSignoffRef: c.uatSignoffRef || c.testEvidenceRef || 'Pending',
+          securityClearanceId: c.securityClearanceId || 'Pending',
+          backupVerified: c.backupVerified,
+          drStandbyConfirmed: Boolean(c.drStandbyConfirmed),
+          backoutTriggerTime: c.backoutTriggerTime || 'Not defined',
+          requiredApprovers: c.riskMatrix?.requiredApprovers || [],
+        })),
+      },
+      {
+        order: 4,
+        title: 'Schedule Conflict & Freeze Check',
+        durationMinutes: 10,
+        items: scheduleConflictChecks,
+      },
+      {
+        order: 5,
+        title: 'CAB Vote & Sign-Off',
+        durationMinutes: 5,
+        items: votingQueue,
+      },
+    ],
+    standardCatalog: STANDARD_CHANGE_CATALOG,
+  };
+}
+
+function formatEatWindowLabel(startIso, endIso) {
+  if (!startIso || !endIso) return 'Unscheduled';
+  const s = new Date(startIso);
+  const e = new Date(endIso);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return 'Invalid window';
+  const pad = (n) => String(n).padStart(2, '0');
+  const sEat = new Date(s.getTime() + 3 * 3600_000);
+  const eEat = new Date(e.getTime() + 3 * 3600_000);
+  return `${s.toISOString().slice(0, 10)} ${pad(s.getUTCHours())}:${pad(s.getUTCMinutes())}–${pad(e.getUTCHours())}:${pad(e.getUTCMinutes())} UTC (${pad(sEat.getUTCHours())}:${pad(sEat.getUTCMinutes())}–${pad(eEat.getUTCHours())}:${pad(eEat.getUTCMinutes())} EAT)`;
+}
+
+function buildMasterChangeCalendar() {
+  const conflicts = detectMasterCalendarConflicts(changes);
+  const windows = changes
+    .filter((c) => c.plannedStart && c.plannedEnd)
+    .map((c) => {
+      const related = conflicts.filter(
+        (cf) => cf.primaryChangeKey === c.changeKey || cf.secondaryChangeKey === c.changeKey
+      );
+      return {
+        id: c.id,
+        changeKey: c.changeKey,
+        title: c.title,
+        changeType: c.changeType,
+        changeCategory: c.changeCategory || c.changeType,
+        status: c.status,
+        priority: c.priority,
+        businessService: c.businessService || 'Enterprise IT',
+        affectedSystem: c.affectedSystem || 'Shared Infrastructure',
+        affectedAssets: c.affectedAssets || '',
+        requester: c.requester,
+        implementer: c.implementer || 'Unassigned',
+        riskScore: c.riskScore ?? null,
+        riskLevel: c.riskLevel || c.priority,
+        plannedStart: c.plannedStart,
+        plannedEnd: c.plannedEnd,
+        eatWindowLabel: formatEatWindowLabel(c.plannedStart, c.plannedEnd),
+        isCoreBanking: isCoreBankingChange(c),
+        freezeStatus: c.freezeStatus || 'CLEAR',
+        expectedDowntimeMinutes: c.expectedDowntimeMinutes ?? c.downtimeMinutes ?? 0,
+        goNoGoStatus: c.goNoGoStatus || 'PENDING',
+        conflictCount: related.length,
+        conflictCodes: related.map((r) => r.code),
+      };
+    })
+    .sort((a, b) => (a.plannedStart < b.plannedStart ? -1 : a.plannedStart > b.plannedStart ? 1 : 0));
+
+  const coreBankingTimeline = windows.filter((w) => w.isCoreBanking);
+  return {
+    generatedAt: nowIso(),
+    freezeWindows: BANKING_FREEZE_WINDOWS,
+    conflicts,
+    windows,
+    coreBankingTimeline,
+    summary: {
+      totalWindows: windows.length,
+      coreBankingWindows: coreBankingTimeline.length,
+      activeConflicts: conflicts.length,
+      criticalConflicts: conflicts.filter((cf) => cf.severity === 'CRITICAL').length,
+      concurrentCoreConflicts: conflicts.filter((cf) => cf.type === 'CONCURRENT_CORE_BANKING').length,
+      freezeWindowCount: BANKING_FREEZE_WINDOWS.length,
+    },
+  };
+}
+
 // Change management endpoints
 app.get('/api/v1/changes', (req, res) => {
   const q = String(req.query.q ?? '').trim().toLowerCase();
@@ -2251,14 +2899,78 @@ app.get('/api/v1/changes', (req, res) => {
   });
 });
 
+app.get('/api/v1/changes/cab-agenda', (_req, res) => {
+  res.json(buildCabAgendaPack());
+});
+
+app.get('/api/v1/changes/calendar', (_req, res) => {
+  res.json(buildMasterChangeCalendar());
+});
+
+app.post('/api/v1/changes/calendar/check', (req, res) => {
+  const b = req.body || {};
+  res.json(
+    simulateCalendarWindow({
+      plannedStart: b.plannedStart,
+      plannedEnd: b.plannedEnd,
+      changeType: b.changeType || 'CORE_BANKING',
+      changeCategory: b.changeCategory || 'Core Banking',
+      businessService: b.businessService || 'Core Banking',
+      affectedSystem: b.affectedSystem || '',
+      changeId: b.changeId || null,
+      existingChanges: changes,
+    })
+  );
+});
+
 app.post('/api/v1/changes', (req, res) => {
   const b = req.body || {};
   const changeType = String(b.changeType || '').toUpperCase();
   if (!b.title?.trim() || !b.description?.trim() || !CHANGE_TYPES.has(changeType) || !b.priority?.trim()) {
     return res.status(400).json({ error: 'title, description, changeType, and priority are required.' });
   }
-  const id = crypto.randomUUID();
   const actor = actorFrom(req, b.requester);
+  const implementer = b.implementer ? String(b.implementer).trim() : null;
+  if (implementer && implementer.toLowerCase() === String(actor).trim().toLowerCase()) {
+    return res.status(400).json({
+      error: 'Segregation of Duties violation: Requester and Technical Implementer cannot be the same person.',
+    });
+  }
+
+  const matrixResult = b.riskMatrix
+    ? calculateChangeRiskMatrix({
+        ...b.riskMatrix,
+        changeType,
+        changeCategory: b.changeCategory,
+        businessService: b.businessService,
+        affectedSystem: b.affectedSystem,
+        regulatoryScope: b.regulatoryScope,
+        title: b.title,
+      })
+    : null;
+  const computedScore = matrixResult ? matrixResult.score : (b.riskScore ?? null);
+  const computedLevel = matrixResult
+    ? matrixResult.level
+    : computedScore >= 14
+    ? 'CRITICAL'
+    : computedScore >= 11
+    ? 'HIGH'
+    : computedScore >= 7
+    ? 'MEDIUM'
+    : String(b.priority).toUpperCase();
+
+  const collision =
+    b.plannedStart && b.plannedEnd
+      ? detectBlackoutAndScheduleCollision({
+          plannedStart: b.plannedStart,
+          plannedEnd: b.plannedEnd,
+          changeType,
+          affectedSystem: b.affectedSystem,
+          existingChanges: changes,
+        })
+      : null;
+
+  const id = crypto.randomUUID();
   const createdAt = nowIso();
   const item = {
     id,
@@ -2266,36 +2978,68 @@ app.post('/api/v1/changes', (req, res) => {
     title: b.title.trim(),
     description: b.description.trim(),
     changeType,
+    changeCategory: b.changeCategory || 'Core Banking',
     status: 'DRAFT',
     priority: String(b.priority).toUpperCase(),
     businessService: b.businessService ?? null,
     affectedSystem: b.affectedSystem ?? null,
     affectedAssets: b.affectedAssets ?? null,
+    affectedAssetsList: Array.isArray(b.affectedAssetsList) ? b.affectedAssetsList : [],
     requester: actor,
-    implementer: b.implementer ?? null,
+    implementer,
     businessOwner: b.businessOwner ?? null,
     technicalOwner: b.technicalOwner ?? null,
+    currentStateDesc: b.currentStateDesc ?? null,
+    proposedStateDesc: b.proposedStateDesc ?? null,
+    expectedDowntimeMinutes: Number(b.expectedDowntimeMinutes ?? b.downtimeMinutes ?? 0),
+    dependencies: b.dependencies ?? null,
     businessJustification: b.businessJustification ?? null,
     implementationPlan: b.implementationPlan ?? null,
     testPlan: b.testPlan ?? null,
     testEvidenceRef: b.testEvidenceRef ?? null,
+    uatSignoffRef: b.uatSignoffRef ?? null,
+    securityClearanceId: b.securityClearanceId ?? null,
+    backupSnapshotRef: b.backupSnapshotRef ?? null,
     rollbackPlan: b.rollbackPlan ?? null,
+    backoutTriggerTime: b.backoutTriggerTime ?? null,
+    rollbackDuration: b.rollbackDuration ?? null,
+    postChangeValidation: b.postChangeValidation ?? null,
     backupVerified: Boolean(b.backupVerified),
+    regulatoryFlag: Boolean(b.regulatoryFlag),
+    regulatoryScope: b.regulatoryScope ?? null,
+    freezeChecked: Boolean(b.plannedStart && b.plannedEnd),
+    freezeStatus: collision ? collision.code : 'CLEAR',
+    drStandbyConfirmed: Boolean(b.drStandbyConfirmed),
+    goNoGoStatus: 'PENDING',
+    goNoGoChecklist: {},
+    validationResult: null,
+    validatorId: null,
+    inherentRisk: computedLevel,
+    residualRisk: b.residualRisk ?? (computedLevel === 'CRITICAL' ? 'MEDIUM' : 'LOW'),
     securityImpact: b.securityImpact ?? null,
     businessImpact: b.businessImpact ?? null,
-    riskScore: b.riskScore ?? null,
+    riskScore: computedScore,
+    riskLevel: computedLevel,
+    riskMatrix: matrixResult,
     plannedStart: b.plannedStart ?? null,
     plannedEnd: b.plannedEnd ?? null,
     actualStart: null,
     actualEnd: null,
+    downtimeMinutes: Number(b.downtimeMinutes || 0),
     implementationResult: null,
     postReview: null,
+    pir: null,
     createdAt,
     updatedAt: createdAt,
   };
   changes.unshift(item);
   changeApprovals.set(id, []);
-  addAudit(id, actor, 'CREATE', 'Change request created');
+  addAudit(
+    id,
+    actor,
+    'CREATE',
+    `Change request created (${item.changeType} / ${item.changeCategory}; Risk Matrix=${item.riskScore ?? 'Pending'} ${item.riskLevel})`
+  );
   res.status(201).json(item);
 });
 
@@ -2308,7 +3052,7 @@ app.get('/api/v1/changes/:id', (req, res) => {
 app.post('/api/v1/changes/:id/submit', (req, res) => {
   const c = changes.find((x) => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Change not found' });
-  if (c.status !== 'DRAFT') {
+  if (!['DRAFT', 'RETURNED', 'DEFERRED'].includes(c.status)) {
     return res.status(409).json({ error: `Invalid lifecycle transition. Expected DRAFT but found ${c.status}` });
   }
   if (
@@ -2324,17 +3068,62 @@ app.post('/api/v1/changes/:id/submit', (req, res) => {
         'Business justification, service, affected system, implementation, test and rollback plans are mandatory before submission.',
     });
   }
-  if (['CORE_BANKING', 'MAJOR', 'EMERGENCY'].includes(c.changeType) && !c.backupVerified) {
+  if (['CORE_BANKING', 'MAJOR', 'EMERGENCY', 'EXPEDITED'].includes(c.changeType) && !c.backupVerified) {
     return res.status(409).json({
-      error: 'Backup verification is mandatory for major, emergency and core banking changes.',
+      error: 'Backup verification is mandatory for major, expedited, emergency and core banking changes.',
     });
   }
   if (c.plannedStart && c.plannedEnd && new Date(c.plannedEnd) <= new Date(c.plannedStart)) {
     return res.status(409).json({ error: 'Planned end must be later than planned start.' });
   }
-  c.status = 'ASSESSMENT';
+  const previousStatus = c.status;
+  c.status = previousStatus === 'DEFERRED' ? 'PENDING_APPROVAL' : 'ASSESSMENT';
   c.updatedAt = nowIso();
-  addAudit(c.id, actorFrom(req), 'SUBMIT', 'Submitted for impact and security assessment');
+  addAudit(
+    c.id,
+    actorFrom(req),
+    'SUBMIT',
+    previousStatus === 'DEFERRED'
+      ? 'Resubmitted deferred RFC back to CAB review'
+      : previousStatus === 'RETURNED'
+      ? 'Resubmitted corrected RFC for assessment'
+      : 'Submitted for impact and security assessment'
+  );
+  res.json(c);
+});
+
+app.post('/api/v1/changes/:id/screen', (req, res) => {
+  const c = changes.find((x) => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Change not found' });
+  if (!['DRAFT', 'SUBMITTED', 'RETURNED', 'ASSESSMENT'].includes(c.status)) {
+    return res.status(409).json({ error: `Screening only permitted prior to CAB approval (found ${c.status}).` });
+  }
+  const decision = String(req.body?.decision || '').toUpperCase();
+  const notes = String(req.body?.notes || '').trim();
+  const reclassifiedType = req.body?.reclassifiedType ? String(req.body.reclassifiedType).toUpperCase() : null;
+  if (!['ACCEPT', 'RETURN', 'RECLASSIFY', 'REJECT'].includes(decision)) {
+    return res.status(400).json({ error: 'Screening decision must be ACCEPT, RETURN, RECLASSIFY, or REJECT.' });
+  }
+  if ((decision === 'RETURN' || decision === 'REJECT') && !notes) {
+    return res.status(400).json({ error: `Mandatory notes are required when returning or rejecting an RFC.` });
+  }
+  if (decision === 'RECLASSIFY') {
+    if (!reclassifiedType || !CHANGE_TYPES.has(reclassifiedType)) {
+      return res.status(400).json({ error: 'Valid reclassifiedType is required for RECLASSIFY.' });
+    }
+    c.changeType = reclassifiedType;
+    c.status = 'ASSESSMENT';
+  } else if (decision === 'ACCEPT') {
+    c.status = 'ASSESSMENT';
+  } else if (decision === 'RETURN') {
+    c.status = 'RETURNED';
+  } else if (decision === 'REJECT') {
+    c.status = 'REJECTED';
+  }
+  c.screeningDecision = decision;
+  c.screeningNotes = notes || `Initial Change Manager screening: ${decision}`;
+  c.updatedAt = nowIso();
+  addAudit(c.id, req.authUser.email, `SCREEN_${decision}`, c.screeningNotes, req.authUser.role);
   res.json(c);
 });
 
@@ -2344,16 +3133,37 @@ app.post('/api/v1/changes/:id/assess', (req, res) => {
   if (c.status !== 'ASSESSMENT') {
     return res.status(409).json({ error: `Invalid lifecycle transition. Expected ASSESSMENT but found ${c.status}` });
   }
-  const { riskScore, securityImpact, businessImpact } = req.body || {};
+  const { riskScore: rawScore, riskMatrix: rawMatrix, securityImpact, businessImpact, drStandbyConfirmed } = req.body || {};
+  const matrixResult = rawMatrix
+    ? calculateChangeRiskMatrix({ ...rawMatrix, changeType: c.changeType })
+    : null;
+  const riskScore = matrixResult ? matrixResult.score : rawScore;
   if (riskScore == null || riskScore < 1 || riskScore > 25) {
     return res.status(409).json({ error: 'Risk score must be between 1 and 25.' });
   }
+  if (matrixResult?.requiresDrStandby && drStandbyConfirmed === false) {
+    return res.status(409).json({
+      error: 'Critical risk changes (14-16 pts) require mandatory DR standby confirmation.',
+    });
+  }
   c.riskScore = riskScore;
+  if (matrixResult) {
+    c.riskMatrix = matrixResult;
+    c.riskLevel = matrixResult.level;
+  } else {
+    c.riskLevel = riskScore >= 14 ? 'CRITICAL' : riskScore >= 11 ? 'HIGH' : riskScore >= 7 ? 'MEDIUM' : 'LOW';
+  }
+  if (typeof drStandbyConfirmed === 'boolean') c.drStandbyConfirmed = drStandbyConfirmed;
   c.securityImpact = securityImpact ?? null;
   c.businessImpact = businessImpact ?? null;
   c.status = 'PENDING_APPROVAL';
   c.updatedAt = nowIso();
-  addAudit(c.id, actorFrom(req), 'ASSESS', `Risk score=${riskScore}; assessment completed`);
+  addAudit(
+    c.id,
+    actorFrom(req),
+    'ASSESS',
+    `Risk score=${riskScore} (${c.riskLevel}); assessment completed`
+  );
   res.json(c);
 });
 
@@ -2368,6 +3178,7 @@ app.post('/api/v1/changes/:id/decisions', (req, res) => {
   const stage = String(req.body?.stage || '').toUpperCase();
   const decision = String(req.body?.decision || '').toUpperCase();
   const comments = req.body?.comments ?? '';
+  const conditions = req.body?.conditions ?? '';
   if (!APPROVAL_STAGES.includes(stage)) {
     return res.status(409).json({ error: 'Unsupported approval stage.' });
   }
@@ -2400,21 +3211,25 @@ app.post('/api/v1/changes/:id/decisions', (req, res) => {
     });
     return res.status(403).json({ error: 'Requester or implementer cannot approve their own change.' });
   }
-  if (decision !== 'APPROVE' && decision !== 'REJECT') {
-    return res.status(409).json({ error: 'Decision must be APPROVE or REJECT.' });
+  if (!['APPROVE', 'APPROVE_CONDITIONAL', 'DEFER', 'REJECT'].includes(decision)) {
+    return res.status(409).json({ error: 'Decision must be APPROVE, APPROVE_CONDITIONAL, DEFER, or REJECT.' });
   }
-  if (decision === 'REJECT' && !String(comments).trim()) {
-    return res.status(400).json({ error: 'Mandatory rejection reason comments are required.' });
+  if ((decision === 'REJECT' || decision === 'DEFER') && !String(comments).trim()) {
+    return res.status(400).json({ error: `Mandatory ${decision === 'DEFER' ? 'deferral' : 'rejection'} reason comments are required.` });
   }
+  if (decision === 'APPROVE_CONDITIONAL' && !String(conditions || comments).trim()) {
+    return res.status(400).json({ error: 'Conditions or comments are required for conditional approval.' });
+  }
+
   const prior = changeApprovals.get(c.id) || [];
   const requiredQuorum = stage === 'CAB' ? getRequiredCabQuorum(c) : 1;
 
-  if (stage !== 'CAB' && prior.some((x) => x.stage === stage)) {
+  if (stage !== 'CAB' && prior.some((x) => x.stage === stage && x.decision !== 'DEFER')) {
     return res.status(409).json({ error: 'An approval decision already exists for this stage.' });
   }
   if (stage === 'CAB') {
-    const cabVotes = prior.filter((x) => x.stage === 'CAB');
-    if (cabVotes.some((x) => x.approver.toLowerCase() === actor.toLowerCase())) {
+    const cabVotes = prior.filter((x) => x.stage === 'CAB' && x.decision !== 'DEFER');
+    if (decision !== 'DEFER' && cabVotes.some((x) => x.approver.toLowerCase() === actor.toLowerCase())) {
       return res.status(409).json({ error: 'Duplicate CAB vote by the same approver is not permitted.' });
     }
     if (cabVotes.some((x) => x.decision === 'REJECT')) {
@@ -2422,9 +3237,17 @@ app.post('/api/v1/changes/:id/decisions', (req, res) => {
     }
   }
   const idx = APPROVAL_STAGES.indexOf(stage);
-  if (idx > 0 && !prior.some((x) => x.stage === APPROVAL_STAGES[idx - 1] && x.decision === 'APPROVE')) {
+  if (
+    idx > 0 &&
+    !prior.some(
+      (x) =>
+        x.stage === APPROVAL_STAGES[idx - 1] &&
+        (x.decision === 'APPROVE' || x.decision === 'APPROVE_CONDITIONAL')
+    )
+  ) {
     return res.status(409).json({ error: 'Approval stages must be completed in order.' });
   }
+
   prior.push({
     id: crypto.randomUUID(),
     stage,
@@ -2432,14 +3255,19 @@ app.post('/api/v1/changes/:id/decisions', (req, res) => {
     approverRole: actorRole,
     decision,
     comments,
+    conditions: conditions || (decision === 'APPROVE_CONDITIONAL' ? comments : undefined),
     decidedAt: nowIso(),
   });
   changeApprovals.set(c.id, prior);
 
   if (decision === 'REJECT') {
     c.status = 'REJECTED';
+  } else if (decision === 'DEFER') {
+    c.status = 'DEFERRED';
   } else if (stage === 'CAB') {
-    const cabApprovals = prior.filter((x) => x.stage === 'CAB' && x.decision === 'APPROVE');
+    const cabApprovals = prior.filter(
+      (x) => x.stage === 'CAB' && (x.decision === 'APPROVE' || x.decision === 'APPROVE_CONDITIONAL')
+    );
     if (cabApprovals.length >= requiredQuorum) {
       c.status = 'APPROVED';
     }
@@ -2449,15 +3277,17 @@ app.post('/api/v1/changes/:id/decisions', (req, res) => {
   res.json({
     ...c,
     cabQuorumRequired: getRequiredCabQuorum(c),
-    cabVotesCount: prior.filter((x) => x.stage === 'CAB' && x.decision === 'APPROVE').length,
+    cabVotesCount: prior.filter(
+      (x) => x.stage === 'CAB' && (x.decision === 'APPROVE' || x.decision === 'APPROVE_CONDITIONAL')
+    ).length,
   });
 });
 
 app.post('/api/v1/changes/:id/schedule', (req, res) => {
   const c = changes.find((x) => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Change not found' });
-  if (c.status !== 'APPROVED') {
-    return res.status(409).json({ error: `Invalid lifecycle transition. Expected APPROVED but found ${c.status}` });
+  if (!['APPROVED', 'SCHEDULED'].includes(c.status)) {
+    return res.status(409).json({ error: `Invalid lifecycle transition. Expected APPROVED or SCHEDULED but found ${c.status}` });
   }
   const { start, end, blackoutOverrideReason } = req.body || {};
   const collision = detectBlackoutAndScheduleCollision({
@@ -2492,24 +3322,74 @@ app.post('/api/v1/changes/:id/schedule', (req, res) => {
       `Overrode ${collision.code}: ${blackoutOverrideReason}`,
       req.authUser.role
     );
+    c.freezeStatus = `OVERRIDE:${collision.code}`;
+  } else {
+    c.freezeStatus = 'CLEAR';
   }
-
+  c.freezeChecked = true;
   c.plannedStart = start;
   c.plannedEnd = end;
   c.status = 'SCHEDULED';
   c.updatedAt = nowIso();
-  addAudit(c.id, actorFrom(req), 'SCHEDULE', 'Maintenance window scheduled', req.authUser.role);
+  addAudit(c.id, actorFrom(req), 'SCHEDULE', `Maintenance window scheduled (${formatEatWindowLabel(start, end)})`, req.authUser.role);
+  const sim = simulateCalendarWindow({
+    plannedStart: start,
+    plannedEnd: end,
+    changeType: c.changeType,
+    changeCategory: c.changeCategory,
+    businessService: c.businessService,
+    affectedSystem: c.affectedSystem,
+    changeId: c.id,
+    existingChanges: changes,
+  });
+  res.json({ ...c, calendarConflicts: sim.conflicts });
+});
+
+app.post('/api/v1/changes/:id/readiness', (req, res) => {
+  const c = changes.find((x) => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Change not found' });
+  if (!['APPROVED', 'SCHEDULED', 'READINESS_REVIEW', 'READY_FOR_IMPL'].includes(c.status)) {
+    return res.status(409).json({ error: `Go/No-Go readiness review requires APPROVED or SCHEDULED state (found ${c.status}).` });
+  }
+  const decision = String(req.body?.decision || '').toUpperCase();
+  const checklist = req.body?.checklist && typeof req.body.checklist === 'object' ? req.body.checklist : {};
+  const notes = String(req.body?.notes || '').trim();
+  if (!['GO', 'NO_GO', 'DEFERRED'].includes(decision)) {
+    return res.status(400).json({ error: 'Readiness decision must be GO, NO_GO, or DEFERRED.' });
+  }
+  const completedCount = GO_NO_GO_CHECKLIST_ITEMS.filter((item) => Boolean(checklist[item.id])).length;
+  if (decision === 'GO' && completedCount < GO_NO_GO_CHECKLIST_ITEMS.length) {
+    return res.status(400).json({
+      error: `Go/No-Go gate incomplete: ${completedCount} of ${GO_NO_GO_CHECKLIST_ITEMS.length} mandatory checks verified. Any missing condition means No-Go.`,
+    });
+  }
+  c.goNoGoChecklist = checklist;
+  c.goNoGoStatus = decision;
+  if (decision === 'NO_GO') {
+    c.status = 'DEFERRED';
+  }
+  c.updatedAt = nowIso();
+  addAudit(
+    c.id,
+    req.authUser.email,
+    `READINESS_${decision}`,
+    `Go/No-Go checklist ${completedCount}/12 verified -> ${decision}${notes ? ` (${notes})` : ''}`,
+    req.authUser.role
+  );
   res.json(c);
 });
 
 app.post('/api/v1/changes/:id/start', (req, res) => {
   const c = changes.find((x) => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Change not found' });
-  if (c.status !== 'SCHEDULED') {
+  if (!['SCHEDULED', 'READY_FOR_IMPL'].includes(c.status)) {
     return res.status(409).json({ error: `Invalid lifecycle transition. Expected SCHEDULED but found ${c.status}` });
   }
   if (!c.backupVerified) {
     return res.status(409).json({ error: 'Backup verification must be confirmed before implementation.' });
+  }
+  if (c.goNoGoStatus === 'NO_GO') {
+    return res.status(409).json({ error: 'Implementation blocked: Go/No-Go Readiness Gate recorded NO_GO.' });
   }
   c.actualStart = nowIso();
   c.status = 'IMPLEMENTING';
@@ -2530,9 +3410,60 @@ app.post('/api/v1/changes/:id/implementation', (req, res) => {
   }
   c.implementationResult = result;
   c.actualEnd = nowIso();
+  if (req.body?.downtimeMinutes != null) c.downtimeMinutes = Number(req.body.downtimeMinutes) || 0;
   c.status = 'VERIFYING';
   c.updatedAt = nowIso();
   addAudit(c.id, actorFrom(req), 'IMPLEMENTATION_RECORDED', result, req.authUser.role);
+  res.json(c);
+});
+
+app.post('/api/v1/changes/:id/verify', (req, res) => {
+  const c = changes.find((x) => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Change not found' });
+  if (!['VERIFYING', 'IMPLEMENTING'].includes(c.status)) {
+    return res.status(409).json({ error: `Independent verification requires VERIFYING or IMPLEMENTING state (found ${c.status}).` });
+  }
+  const actor = req.authUser.email;
+  if (
+    actor.toLowerCase() === String(c.requester || '').toLowerCase() ||
+    (c.implementer && actor.toLowerCase() === c.implementer.toLowerCase())
+  ) {
+    auditLedger.append({
+      actor,
+      actorRole: req.authUser.role,
+      action: 'SOD_VALIDATOR_BLOCKED',
+      resourceType: 'CHANGE',
+      resourceId: c.changeKey,
+      outcome: 'DENIED',
+      details: 'Requester or implementer blocked from independently validating own change',
+    });
+    return res.status(403).json({
+      error: 'Segregation of Duties violation: Independent Validator must be distinct from the Requester and Implementer.',
+    });
+  }
+  const outcome = String(req.body?.outcome || '').toUpperCase();
+  if (!['PASSED', 'PASSED_WITH_ISSUES', 'FAILED', 'ROLLBACK_REQUIRED'].includes(outcome)) {
+    return res.status(400).json({ error: 'Verification outcome must be PASSED, PASSED_WITH_ISSUES, FAILED, or ROLLBACK_REQUIRED.' });
+  }
+  const areas = req.body?.areas && typeof req.body.areas === 'object' ? req.body.areas : {};
+  const notes = String(req.body?.notes || '').trim();
+  c.validationResult = outcome;
+  c.validatorId = actor;
+  c.validationReport = {
+    outcome,
+    areas,
+    notes: notes || `10-area independent verification recorded as ${outcome}.`,
+    reconciliationRef: String(req.body?.reconciliationRef || '').trim(),
+    verifiedBy: actor,
+    verifiedAt: nowIso(),
+  };
+  if (outcome === 'FAILED' || outcome === 'ROLLBACK_REQUIRED') {
+    c.status = 'FAILED';
+  } else {
+    c.status = 'VERIFYING';
+  }
+  c.updatedAt = nowIso();
+  addAudit(c.id, actor, `INDEPENDENT_VERIFY_${outcome}`, c.validationReport.notes, req.authUser.role);
   res.json(c);
 });
 
@@ -2609,14 +3540,85 @@ app.post('/api/v1/changes/:id/rollback', (req, res) => {
   res.json(c);
 });
 
+app.post('/api/v1/changes/:id/pir', (req, res) => {
+  const c = changes.find((x) => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Change not found' });
+  if (!['VERIFYING', 'FAILED', 'ROLLED_BACK', 'COMPLETED'].includes(c.status)) {
+    return res.status(409).json({
+      error: `PIR can only be recorded in VERIFYING, FAILED, ROLLED_BACK, or COMPLETED state (found ${c.status}).`,
+    });
+  }
+  const b = req.body || {};
+  const outcome = String(b.outcome || 'COMPLETED_AS_PLANNED').toUpperCase();
+  const validOutcomes = new Set([
+    'COMPLETED_AS_PLANNED',
+    'COMPLETED_WITH_DEVIATION',
+    'ROLLED_BACK',
+    'FAILED',
+  ]);
+  if (!validOutcomes.has(outcome)) {
+    return res.status(400).json({ error: 'Invalid PIR outcome value.' });
+  }
+  const needsRca = c.changeType === 'EMERGENCY' || Number(c.riskScore || 0) >= 11 || outcome === 'ROLLED_BACK' || outcome === 'FAILED';
+  if (needsRca && !String(b.rootCauseSummary || '').trim()) {
+    return res.status(400).json({
+      error: 'Root Cause / Retrospective summary is mandatory for Emergency, High/Critical, Failed, or Rolled-Back changes.',
+    });
+  }
+  const pir = {
+    outcome,
+    startedOnTime: b.startedOnTime !== false,
+    endedWithinWindow: b.endedWithinWindow !== false,
+    appHealthPassed: b.appHealthPassed !== false,
+    coreReconciliation: ['YES', 'NO', 'NA'].includes(String(b.coreReconciliation || 'NA').toUpperCase())
+      ? String(b.coreReconciliation || 'NA').toUpperCase()
+      : 'NA',
+    siemLogsNormal: b.siemLogsNormal !== false,
+    assessmentAnswers: b.assessmentAnswers && typeof b.assessmentAnswers === 'object' ? b.assessmentAnswers : {},
+    cmdbUpdated: b.cmdbUpdated !== false,
+    rootCauseSummary: String(b.rootCauseSummary || '').trim(),
+    correctiveActions: String(b.correctiveActions || '').trim(),
+    incidentId: String(b.incidentId || c.linkedFailureIncident || '').trim(),
+    signOffs: {
+      changeManager: String(b.signOffs?.changeManager || req.authUser.email).trim(),
+      infoSecRep: String(b.signOffs?.infoSecRep || 'InfoSec Duty Lead').trim(),
+      systemOwner: String(b.signOffs?.systemOwner || c.technicalOwner || 'System Owner').trim(),
+    },
+    completedBy: req.authUser.email,
+    completedAt: nowIso(),
+  };
+  c.pir = pir;
+  if (!c.postReview) {
+    c.postReview = `${outcome}: ${pir.rootCauseSummary || 'Verified health checks & SIEM telemetry.'}`;
+  }
+  if (pir.rootCauseSummary && !c.retrospectiveFindings) {
+    c.retrospectiveFindings = pir.rootCauseSummary;
+  }
+  if (b.closeIfVerifying && c.status === 'VERIFYING') {
+    c.status = 'COMPLETED';
+  }
+  c.updatedAt = nowIso();
+  addAudit(c.id, req.authUser.email, 'PIR_RECORDED', `Outcome=${outcome}; AppHealth=${pir.appHealthPassed}; CoreRecon=${pir.coreReconciliation}`, req.authUser.role);
+  auditLedger.append({
+    actor: req.authUser.email,
+    actorRole: req.authUser.role,
+    action: 'CHANGE_PIR_COMPLETED',
+    resourceType: 'CHANGE',
+    resourceId: c.changeKey,
+    outcome: 'RECORDED',
+    details: `PIR logged for ${c.changeKey} (${outcome})`,
+  });
+  res.json(c);
+});
+
 app.post('/api/v1/changes/:id/close', (req, res) => {
   const c = changes.find((x) => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Change not found' });
   if (c.status !== 'VERIFYING') {
     return res.status(409).json({ error: `Invalid lifecycle transition. Expected VERIFYING but found ${c.status}` });
   }
-  const postReview = req.body?.postReview;
-  const retrospectiveFindings = req.body?.retrospectiveFindings;
+  const postReview = req.body?.postReview || (req.body?.pir ? `${req.body.pir.outcome || 'COMPLETED_AS_PLANNED'}: ${req.body.pir.rootCauseSummary || 'Verified'}` : '');
+  const retrospectiveFindings = req.body?.retrospectiveFindings || req.body?.pir?.rootCauseSummary;
   if (!postReview || !String(postReview).trim()) {
     return res.status(409).json({ error: 'Post-implementation review is mandatory.' });
   }
@@ -2627,6 +3629,13 @@ app.post('/api/v1/changes/:id/close', (req, res) => {
   }
   c.postReview = postReview;
   if (retrospectiveFindings) c.retrospectiveFindings = retrospectiveFindings;
+  if (req.body?.pir) {
+    c.pir = {
+      ...req.body.pir,
+      completedBy: req.authUser.email,
+      completedAt: nowIso(),
+    };
+  }
   c.status = 'COMPLETED';
   c.updatedAt = nowIso();
   addAudit(c.id, actorFrom(req), 'CLOSE', 'Post-implementation review completed', req.authUser.role);
@@ -3185,11 +4194,7 @@ const securityExceptions = [
   { id: 'EXC-2026-14', title: 'Sandbox analytics read-only snapshot export for fraud ML training', owner: 'Data Science', approver: 'Data Governance Officer', expiresAt: '2026-12-20', compensatingControl: 'Tokenized PAN fields + DLP egress monitor', status: 'PENDING_APPROVAL' },
 ];
 
-const blackoutWindows = [
-  { id: 'BLK-EOD', title: 'Daily Core Banking EOD Settlement Freeze', window: 'Daily 22:00 – 00:30 UTC', scope: 'Core Banking & GL', reason: 'Batch ledger reconciliation & SWIFT cut-off' },
-  { id: 'BLK-SAL', title: 'Monthly Payroll & Salary Peak Freeze', window: '25th – 28th of Month', scope: 'Digital Banking & ATM Switch', reason: 'Peak mobile transfer & card switching throughput' },
-  { id: 'BLK-YEC', title: 'Year-End Financial Close Blackout', window: 'Dec 29 – Jan 03', scope: 'All Tier-0 Banking Systems', reason: 'Regulatory financial reporting freeze (Emergency CAB only)' },
-];
+const blackoutWindows = BANKING_FREEZE_WINDOWS;
 
 const expandedFrameworks = [
   ...complianceFrameworks,
@@ -3225,12 +4230,30 @@ function buildEnterpriseOverview() {
     rbacRoles,
     workflows: workflowDefinitions,
     myApprovals: [...cabQueue, ...exceptionQueue],
-    allChanges: changes.map((c) => ({
-      ...c,
-      approvals: changeApprovals.get(c.id) || [],
-      nextStage: APPROVAL_STAGES.find((s) => !(changeApprovals.get(c.id) || []).some((a) => a.stage === s && a.decision === 'APPROVE')) || 'CAB',
-      auditsCount: (changeAudits.get(c.id) || []).length,
-    })),
+    allChanges: changes.map((c) => {
+      const approvals = changeApprovals.get(c.id) || [];
+      return {
+        ...c,
+        approvals,
+        nextStage:
+          APPROVAL_STAGES.find(
+            (s) =>
+              !approvals.some(
+                (a) => a.stage === s && (a.decision === 'APPROVE' || a.decision === 'APPROVE_CONDITIONAL')
+              )
+          ) || 'CAB',
+        auditsCount: (changeAudits.get(c.id) || []).length,
+      };
+    }),
+    standardChangeCatalog: STANDARD_CHANGE_CATALOG,
+    cabAgenda: buildCabAgendaPack(),
+    changeCalendar: buildMasterChangeCalendar(),
+    changePolicyMeta: {
+      goNoGoChecklist: GO_NO_GO_CHECKLIST_ITEMS,
+      securityChecks: IS_SECURITY_CHECK_ITEMS,
+      verificationAreas: POST_IMPL_VERIFICATION_AREAS,
+      pirQuestions: PIR_ASSESSMENT_QUESTIONS,
+    },
     blackoutWindows,
     cmdbAssets,
     dependencyFlow,
@@ -3302,6 +4325,17 @@ function buildEnterpriseOverview() {
           title: `${e.id} Security exception pending approval`,
           detail: `${e.title} · Expires ${e.expiryDate}`,
           timestamp: nowIso(),
+        })),
+      ...(platformData?.vendorSlaMonitors || [])
+        .filter((m) => m.breachStatus === 'BREACHED' || m.responseTimeMs > m.responseThresholdMs)
+        .map((m) => ({
+          id: `NTF-VND-SLA-${m.vendorId}`,
+          severity: 'CRITICAL',
+          module: 'Third-Party Vendor SLA',
+          target: 'VENDOR_SLA',
+          title: `${m.vendorName} response SLA breached (${m.responseTimeMs}ms > ${m.responseThresholdMs}ms)`,
+          detail: `Uptime ${m.uptimePct}% vs ${m.targetSlaPct}% target · Dispatched to ${(m.dispatchChannels || []).join(', ')}`,
+          timestamp: m.lastDispatchedAt || m.lastCheckedAt || nowIso(),
         })),
     ],
   };
@@ -3529,9 +4563,11 @@ const SEED_V3_RECORDS = records.filter((r) => r.id >= 29);
 const SEED_V3_VULNS = vulnerabilities.filter((v) => ['VUL-2026-0058', 'VUL-2026-0061'].includes(v.id));
 const SEED_V3_PROBLEMS = problems.filter((p) => p.id === 'PRB-2026-0021');
 
+let platformData = createInitialPlatformData();
+
 function snapshotPayload() {
   return {
-    schemaVersion: 4,
+    schemaVersion: 5,
     savedAt: nowIso(),
     nextRecordId,
     rbacUsers,
@@ -3546,6 +4582,7 @@ function snapshotPayload() {
     auditFindings,
     securityExceptions,
     automationRules,
+    platformData,
   };
 }
 
@@ -3564,6 +4601,9 @@ function applySnapshot(snap) {
   replaceArray(auditFindings, snap.auditFindings);
   replaceArray(securityExceptions, snap.securityExceptions);
   replaceArray(automationRules, snap.automationRules);
+  if (snap.platformData && typeof snap.platformData === 'object') {
+    platformData = { ...createInitialPlatformData(), ...snap.platformData };
+  }
 
   const ver = snap.schemaVersion || 1;
   if (ver < 2) {
@@ -3694,71 +4734,74 @@ const workers = createBackgroundWorkers({
   connectorDispatcher,
 });
 
-// Evidence Vault Endpoints (Protected outside web root, AV/malware scanned, SHA-256 verified)
-app.get('/api/v1/evidence', (req, res) => {
-  res.json({
-    items: evidenceVault.list({
-      entityType: req.query.entityType,
-      entityId: req.query.entityId,
-    }),
-  });
+registerEnterprisePlatformRoutes({
+  app,
+  requireAdmin,
+  auditLedger,
+  records,
+  changes,
+  vulnerabilities,
+  problems,
+  auditFindings,
+  complianceFrameworks,
+  certificateRecords,
+  securityExceptions,
+  cmdbAssets,
+  automationRules,
+  workers,
+  connectorDispatcher,
+  getPlatformData: () => platformData,
+  setPlatformData: (next) => {
+    platformData = next;
+  },
+  persistState,
+  createRecordHelper: ({ type, title, description, priority, service, affectedAsset, owner, requester, category }) => {
+    const id = nextRecordId++;
+    const prefix = type === 'TICKET' ? 'SEC' : type.slice(0, 3);
+    const recordKey = `${prefix}-${new Date().getUTCFullYear()}-${String(id).padStart(5, '0')}`;
+    const createdAt = nowIso();
+    const rec = {
+      id,
+      recordKey,
+      type,
+      title,
+      description: description || null,
+      status: type === 'INCIDENT' ? 'IN_PROGRESS' : 'NEW',
+      priority: priority || 'MEDIUM',
+      service: service || null,
+      affectedAsset: affectedAsset || null,
+      owner: owner || null,
+      requester: requester || null,
+      dueDate: nowIso(60 * 24 * 2),
+      category: category || null,
+      workflowStep: 2,
+      createdAt,
+      updatedAt: createdAt,
+      version: 0,
+    };
+    records.unshift(rec);
+    return rec;
+  },
 });
 
-app.post('/api/v1/evidence', (req, res) => {
-  try {
-    const stored = evidenceVault.store({
-      entityType: req.body?.entityType,
-      entityId: req.body?.entityId,
-      filename: req.body?.filename,
-      mimeType: req.body?.mimeType,
-      base64Content: req.body?.base64Content,
-      uploadedBy: req.authUser.email,
-    });
-    auditLedger.append({
-      actor: req.authUser.email,
-      actorRole: req.authUser.role,
-      action: 'EVIDENCE_UPLOADED',
-      resourceType: stored.entityType,
-      resourceId: stored.entityId,
-      outcome: 'SUCCESS',
-      details: `${stored.originalName} (${stored.sizeBytes}B, SHA-256 ${stored.sha256.slice(0, 12)})`,
-    });
-    res.status(201).json(stored);
-  } catch (err) {
-    auditLedger.append({
-      actor: req.authUser.email,
-      actorRole: req.authUser.role,
-      action: 'EVIDENCE_BLOCKED',
-      resourceType: String(req.body?.entityType || 'EVIDENCE'),
-      resourceId: String(req.body?.entityId || 'GENERAL'),
-      outcome: 'REJECTED',
-      details: err?.message || 'Blocked unsafe upload',
-    });
-    res.status(err?.statusCode || 400).json({ error: err?.message || 'Evidence upload failed.' });
-  }
-});
+// Evidence & File Management Endpoints (Stored outside web root, SHA-256 verified, role/auditor restricted)
+app.get('/api/v1/evidence', evidenceController.listFiles);
+app.post('/api/v1/evidence', evidenceController.uploadFile);
+app.get('/api/v1/evidence/:id/metadata', evidenceController.getFileMetadata);
+app.get('/api/v1/evidence/:id/verify', evidenceController.verifyFileIntegrity);
+app.get('/api/v1/evidence/:id/download', evidenceController.downloadFile);
 
-app.get('/api/v1/evidence/:id/download', (req, res) => {
-  try {
-    const found = evidenceVault.readVerified(req.params.id);
-    if (!found) return res.status(404).json({ error: 'Evidence file not found.' });
-    auditLedger.append({
-      actor: req.authUser.email,
-      actorRole: req.authUser.role,
-      action: 'EVIDENCE_DOWNLOADED',
-      resourceType: found.item.entityType,
-      resourceId: found.item.id,
-      outcome: 'SUCCESS',
-      details: `${found.item.originalName} verified SHA-256`,
-    });
-    res.setHeader('Content-Type', found.item.mimeType || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${found.item.originalName}"`);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.send(found.buffer);
-  } catch (err) {
-    res.status(err?.statusCode || 500).json({ error: err?.message || 'Evidence verification failed.' });
-  }
-});
+app.get('/api/evidence', evidenceController.listFiles);
+app.post('/api/evidence', evidenceController.uploadFile);
+app.get('/api/evidence/:id/metadata', evidenceController.getFileMetadata);
+app.get('/api/evidence/:id/verify', evidenceController.verifyFileIntegrity);
+app.get('/api/evidence/:id/download', evidenceController.downloadFile);
+
+app.get('/api/files', evidenceController.listFiles);
+app.post('/api/files/upload', evidenceController.uploadFile);
+app.get('/api/files/:id/metadata', evidenceController.getFileMetadata);
+app.get('/api/files/:id/verify', evidenceController.verifyFileIntegrity);
+app.get('/api/files/:id/download', evidenceController.downloadFile);
 
 // Immutable Hash-Chained Audit Log & SIEM Verification
 app.get('/api/v1/audit/events', (req, res) => {
@@ -4037,6 +5080,7 @@ if (isMain) {
       if (dbRes.connected) {
         const dbSnap = await dbManager.loadSnapshot();
         if (dbSnap) applySnapshot(dbSnap);
+        await evidenceVault.syncMetadataFromDb();
       }
       workers.start(60_000);
       app.listen(PORT, '0.0.0.0', () => {

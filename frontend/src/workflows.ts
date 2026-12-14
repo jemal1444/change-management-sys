@@ -260,15 +260,16 @@ export function inferWorkflowStep(
   const s = (status || '').toUpperCase();
   if (domain === 'CHANGE') {
     if (s === 'DRAFT') return 1;
-    if (s === 'SUBMITTED') return 3;
-    if (s === 'ASSESSMENT_IN_PROGRESS') return 5;
-    if (s === 'PENDING_APPROVAL') return 8;
-    if (s === 'APPROVED') return 9;
-    if (s === 'SCHEDULED') return 10;
-    if (s === 'IMPLEMENTING') return 11;
+    if (s === 'SUBMITTED') return 2;
+    if (s === 'INITIAL_REVIEW' || s === 'RETURNED') return 3;
+    if (s === 'ASSESSMENT' || s === 'ASSESSMENT_IN_PROGRESS') return 5;
+    if (s === 'PENDING_APPROVAL' || s === 'DEFERRED') return 8;
+    if (s === 'APPROVED' || s === 'APPROVED_CONDITIONAL') return 9;
+    if (s === 'SCHEDULED' || s === 'READINESS_REVIEW' || s === 'READY_FOR_IMPL') return 10;
+    if (s === 'IMPLEMENTING' || s === 'IMPLEMENTED') return 11;
     if (s === 'VERIFYING') return 12;
-    if (s === 'FAILED' || s === 'REJECTED') return 13;
-    if (s === 'COMPLETED' || s === 'CLOSED') return 14;
+    if (s === 'FAILED' || s === 'REJECTED' || s === 'ROLLED_BACK' || s === 'PIR_PENDING') return 13;
+    if (s === 'COMPLETED' || s === 'CLOSED' || s === 'CANCELLED') return 14;
     return 4;
   }
   if (domain === 'INCIDENT') {

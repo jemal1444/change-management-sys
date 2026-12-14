@@ -1,6 +1,6 @@
-# Native Linux On-Premises Deployment (No Docker)
+# Native Linux On-Premises Deployment (No Docker, No Keycloak)
 
-Target OS: Oracle Linux / RHEL 8+ or Ubuntu LTS with `systemd`, `nginx`, and **Node.js 22 LTS** (with built-in RBAC & MFA session engine and optional PostgreSQL 16 HA).
+Target OS: Oracle Linux / RHEL 8+ or Ubuntu LTS with `systemd`, `nginx`, and **Node.js 22 LTS** (with built-in RBAC, TOTP MFA session engine, and optional PostgreSQL 16 HA — zero Docker and zero Keycloak/LDAP dependencies).
 
 ## 1. Build Release Bundle
 
@@ -10,7 +10,7 @@ npm run build
 ```
 
 Stage a versioned release directory (e.g. `/tmp/bitscom-1.0.0`) containing:
-- `server.js`
+- `server.js` and `server/` (RBAC, `MfaController`, `EvidenceController`, audit & policy engines)
 - `package.json` and `package-lock.json` / `node_modules`
 - `frontend/dist/`
 - `deployment/` and `database/`

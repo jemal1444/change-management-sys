@@ -7,8 +7,9 @@ BASE=/opt/bitscom
 RELEASE="$BASE/releases/$VERSION"
 
 [[ -f "$ARTIFACT_DIR/server.js" ]] || { echo "server.js missing in $ARTIFACT_DIR"; exit 1; }
+[[ -d "$ARTIFACT_DIR/server" ]] || { echo "server/ directory missing in $ARTIFACT_DIR"; exit 1; }
 [[ -f "$ARTIFACT_DIR/package.json" ]] || { echo "package.json missing in $ARTIFACT_DIR"; exit 1; }
-[[ -d "$ARTIFACT_DIR/frontend/dist" ]] || { echo "frontend/dist missing in $ARTIFACT_DIR"; exit 1; }
+[[ -f "$ARTIFACT_DIR/frontend/dist/index.html" ]] || { echo "frontend/dist/index.html missing in $ARTIFACT_DIR"; exit 1; }
 
 # Pre-deploy backup snapshot if service is already running
 if curl -fsS -X POST http://127.0.0.1:3000/api/v1/deployment/backup \

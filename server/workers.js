@@ -118,18 +118,28 @@ export function createBackgroundWorkers({
     return getStatus();
   }
 
+  let timer = null;
+
   function start(intervalMs = 60_000) {
     runCycle().catch(() => {});
-    const timer = setInterval(() => {
+    if (timer) clearInterval(timer);
+    timer = setInterval(() => {
       runCycle().catch(() => {});
     }, intervalMs);
     if (typeof timer.unref === 'function') timer.unref();
     return timer;
   }
 
+  function stop() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
   function getStatus() {
     return { ...state };
   }
 
-  return { runCycle, start, getStatus };
+  return { runCycle, start, stop, getStatus };
 }

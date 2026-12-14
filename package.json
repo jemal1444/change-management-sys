@@ -14,7 +14,10 @@
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "express": "^4.21.2",
+    "jspdf": "^4.2.1",
+    "otpauth": "^9.6.0",
     "pg": "^8.23.1"
   }
 }

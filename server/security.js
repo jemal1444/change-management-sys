@@ -1,4 +1,12 @@
 import crypto from 'node:crypto';
+import {
+  buildOtpAuthUri,
+  generateTotpCode,
+  generateTotpSecret,
+  verifyTotpCode,
+} from './mfaService.js';
+
+export { buildOtpAuthUri, generateTotpCode, generateTotpSecret, verifyTotpCode };
 
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32);
 
@@ -69,92 +77,29 @@ export function verifyPassword(plainPassword, storedHash) {
   return crypto.timingSafeEqual(actual, expected);
 }
 
-// RFC 4648 Base32 for TOTP MFA secrets
-const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
-export function base32Encode(buf) {
-  let bits = 0;
-  let value = 0;
-  let out = '';
-  for (const byte of buf) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) {
-    out += BASE32_ALPHABET[(value << (5 - bits)) & 31];
-  }
-  return out;
-}
-
-export function base32Decode(str) {
-  const clean = String(str || '')
-    .toUpperCase()
-    .replace(/=+$/g, '')
-    .replace(/[^A-Z2-7]/g, '');
-  let bits = 0;
-  let value = 0;
-  const bytes = [];
-  for (const ch of clean) {
-    const idx = BASE32_ALPHABET.indexOf(ch);
-    if (idx === -1) continue;
-    value = (value << 5) | idx;
-    bits += 5;
-    if (bits >= 8) {
-      bytes.push((value >>> (bits - 8)) & 0xff);
-      bits -= 8;
-    }
-  }
-  return Buffer.from(bytes);
-}
-
-export function generateTotpSecret() {
-  return base32Encode(crypto.randomBytes(20));
-}
-
-export function buildOtpAuthUri(email, secret) {
-  const issuer = encodeURIComponent('BITSCOM');
-  const label = encodeURIComponent(`BITSCOM:${email}`);
-  return `otpauth://totp/${label}?secret=${encodeURIComponent(secret)}&issuer=${issuer}&algorithm=SHA1&digits=6&period=30`;
-}
-
-export function generateTotpCode(secret, timeMs = Date.now(), stepSeconds = 30) {
-  const key = base32Decode(secret);
-  const counter = Math.floor(timeMs / 1000 / stepSeconds);
-  const msg = Buffer.alloc(8);
-  msg.writeBigUInt64BE(BigInt(counter));
-  const hmac = crypto.createHmac('sha1', key).update(msg).digest();
-  const offset = hmac[hmac.length - 1] & 0x0f;
-  const code =
-    ((hmac[offset] & 0x7f) << 24) |
-    ((hmac[offset + 1] & 0xff) << 16) |
-    ((hmac[offset + 2] & 0xff) << 8) |
-    (hmac[offset + 3] & 0xff);
-  return String(code % 1_000_000).padStart(6, '0');
-}
-
-export function verifyTotpCode(secret, code, windowSteps = 1, timeMs = Date.now()) {
-  const normalized = String(code || '').replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(normalized) || !secret) return false;
-  for (let delta = -windowSteps; delta <= windowSteps; delta += 1) {
-    const expected = generateTotpCode(secret, timeMs + delta * 30_000);
-    if (
-      expected.length === normalized.length &&
-      crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(normalized))
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 const revokedTokenIds = new Set();
+const sessionStates = new Map();
 
 export function revokeToken(jti) {
-  if (jti) revokedTokenIds.add(String(jti));
+  if (jti) {
+    const key = String(jti);
+    revokedTokenIds.add(key);
+    sessionStates.delete(key);
+  }
+}
+
+export function getSessionState(jti) {
+  if (!jti) return null;
+  return sessionStates.get(String(jti)) || null;
+}
+
+export function updateSessionMfaVerified(jti, verified = true) {
+  if (!jti) return null;
+  const existing = sessionStates.get(String(jti));
+  if (!existing) return null;
+  existing.mfaVerified = Boolean(verified);
+  existing.updatedAt = new Date().toISOString();
+  return existing;
 }
 
 export function signSessionToken(payload, ttlSeconds = 8 * 3600) {
@@ -166,6 +111,22 @@ export function signSessionToken(payload, ttlSeconds = 8 * 3600) {
     iat: nowSec,
     exp: nowSec + ttlSeconds,
   };
+  if (body.tokenType === 'SESSION') {
+    if (sessionStates.size > 5000) {
+      for (const [key, val] of sessionStates) {
+        if (val.exp < nowSec) sessionStates.delete(key);
+      }
+    }
+    sessionStates.set(String(body.jti), {
+      jti: String(body.jti),
+      sub: body.sub,
+      email: body.email,
+      role: body.role,
+      mfaVerified: Boolean(body.mfaVerified),
+      exp: body.exp,
+      updatedAt: new Date().toISOString(),
+    });
+  }
   const h64 = Buffer.from(JSON.stringify(header)).toString('base64url');
   const b64 = Buffer.from(JSON.stringify(body)).toString('base64url');
   const sig = crypto
@@ -195,6 +156,15 @@ export function verifySessionToken(token) {
     if (claims.jti && revokedTokenIds.has(String(claims.jti))) return null;
     if (typeof claims.exp !== 'number' || claims.exp < Math.floor(Date.now() / 1000)) {
       return null;
+    }
+    if (claims.tokenType === 'SESSION' && claims.jti) {
+      const state = sessionStates.get(String(claims.jti));
+      if (state) {
+        return {
+          ...claims,
+          mfaVerified: Boolean(state.mfaVerified),
+        };
+      }
     }
     return claims;
   } catch {
