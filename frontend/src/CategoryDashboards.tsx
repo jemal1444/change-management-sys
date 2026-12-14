@@ -73,7 +73,7 @@ const DARK_TOOLTIP = {
   color: '#e2e8f0',
 };
 
-export type DashboardCategory = 'EXECUTIVE' | 'SOC' | 'CHANGE_DASH' | 'RISK_DASH';
+export type DashboardCategory = 'EXECUTIVE' | 'CHANGE_DASH';
 
 function formatShortWindow(start?: string, end?: string) {
   if (!start) return 'Window TBD';
@@ -129,7 +129,7 @@ export function ExecutiveDashboard({
           <ArrowUpRight className="insight-arrow" size={15} />
         </button>
 
-        <button className="insight-card" onClick={() => onNavigate('RISK_DASH')}>
+        <button className="insight-card" onClick={() => onNavigate('RISK')}>
           <div className="insight-icon purple">
             <ShieldAlert size={18} />
           </div>
@@ -144,7 +144,7 @@ export function ExecutiveDashboard({
           <ArrowUpRight className="insight-arrow" size={15} />
         </button>
 
-        <button className="insight-card" onClick={() => onNavigate('SOC')}>
+        <button className="insight-card" onClick={() => onNavigate('SECURITY_OPS')}>
           <div className="insight-icon red">
             <AlertOctagon size={18} />
           </div>
@@ -284,8 +284,8 @@ export function ExecutiveDashboard({
               </h3>
               <p>Critical and high-impact open risks across banking services</p>
             </div>
-            <button className="text-btn" onClick={() => onNavigate('RISK_DASH')}>
-              Risk dashboard <ArrowRight size={14} />
+            <button className="text-btn" onClick={() => onNavigate('RISK')}>
+              Enterprise risk <ArrowRight size={14} />
             </button>
           </div>
           <div className="compact-list">
@@ -293,7 +293,7 @@ export function ExecutiveDashboard({
               <button
                 key={risk.id}
                 className="compact-row"
-                onClick={() => onNavigate('RISK_DASH')}
+                onClick={() => onNavigate('RISK')}
               >
                 <div className="compact-main">
                   <div className="compact-title-line">
@@ -322,8 +322,8 @@ export function ExecutiveDashboard({
               </h3>
               <p>Live operational disruptions and SOC investigations</p>
             </div>
-            <button className="text-btn" onClick={() => onNavigate('SOC')}>
-              SOC dashboard <ArrowRight size={14} />
+            <button className="text-btn" onClick={() => onNavigate('SECURITY_OPS')}>
+              SOC operations <ArrowRight size={14} />
             </button>
           </div>
           <div className="compact-list">
@@ -331,7 +331,7 @@ export function ExecutiveDashboard({
               <button
                 key={inc.id}
                 className="compact-row"
-                onClick={() => onNavigate('SOC')}
+                onClick={() => onNavigate('SECURITY_OPS')}
               >
                 <div className="compact-main">
                   <div className="compact-title-line">

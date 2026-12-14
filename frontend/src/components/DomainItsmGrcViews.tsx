@@ -396,7 +396,7 @@ export function ItRiskAssessmentView({
               <h3><ShieldAlert size={16} /> Risk &amp; Control Self-Assessment (RCSA)</h3>
               <p>Inherent score, control effectiveness, residual exposure vs bank risk appetite</p>
             </div>
-            <button type="button" className="btn-inline" onClick={() => onNavigate('RISK_DASH')}>
+            <button type="button" className="btn-inline" onClick={() => onNavigate('RISK')}>
               5×5 Heatmap
             </button>
           </div>

@@ -393,13 +393,13 @@ export function IncidentManagementDashboard({
         complianceTitle="Response & SLA Status"
         complianceSubtitle="Operational Governance Gates"
         complianceRings={[
-          { label: 'SLA Met', subLabel: 'On Target', pct: slaMetPct, color: '#10b981', onClick: () => onNavigate('SLA') },
-          { label: 'MTTD', subLabel: '6m Avg', pct: 94, color: '#22d3ee', onClick: () => onNavigate('SOC') },
+          { label: 'Approvals', subLabel: 'On Target', pct: slaMetPct, color: '#10b981', onClick: () => onNavigate('APPROVALS') },
+          { label: 'MTTD', subLabel: '6m Avg', pct: 94, color: '#22d3ee', onClick: () => onNavigate('SECURITY_OPS') },
           { label: 'RCA Rate', subLabel: 'Verified', pct: 86, color: '#38bdf8', onClick: () => onNavigate('PROBLEMS') },
           { label: 'Audit Log', subLabel: '100% Signed', pct: 100, color: '#10b981', onClick: () => onNavigate('COMPLIANCE') },
         ]}
-        complianceActionLabel="Open SOC Severity × Time Heatmap"
-        onComplianceAction={() => onNavigate('SOC')}
+        complianceActionLabel="Open SOC Operations & Heatmap"
+        onComplianceAction={() => onNavigate('SECURITY_OPS')}
       />
 
       <WorkflowCycleStepper
@@ -455,7 +455,7 @@ export function IncidentManagementDashboard({
           <div className="insight-detail">Average containment duration</div>
         </div>
 
-        <button className="insight-card" onClick={() => onNavigate('SOC')}>
+        <button className="insight-card" onClick={() => onNavigate('SECURITY_OPS')}>
           <div className="insight-icon green">
             <ShieldCheck size={18} />
           </div>
@@ -1659,13 +1659,13 @@ export function SecurityTicketingDashboard({
         complianceTitle="Service Desk SLA Status"
         complianceSubtitle="Audit & Governance Controls"
         complianceRings={[
-          { label: 'SLA Met', subLabel: 'On Time', pct: 91, color: '#10b981', onClick: () => onNavigate?.('SLA') },
+          { label: 'SLA Met', subLabel: 'On Time', pct: 91, color: '#10b981', onClick: () => onNavigate?.('APPROVALS') },
           { label: 'SoD Check', subLabel: 'Enforced', pct: 100, color: '#22d3ee', onClick: () => onNavigate?.('IDENTITY') },
           { label: 'Peer QA', subLabel: 'Verified', pct: 88, color: '#38bdf8', onClick: () => onNavigate?.('APPROVALS') },
           { label: 'Evidence', subLabel: 'Archived', pct: 96, color: '#10b981', onClick: () => onNavigate?.('COMPLIANCE') },
         ]}
-        complianceActionLabel="Open Shared SLA & Escalation Ladder"
-        onComplianceAction={() => onNavigate?.('SLA')}
+        complianceActionLabel="Open My Approvals & Escalations"
+        onComplianceAction={() => onNavigate?.('APPROVALS')}
       />
 
       <WorkflowCycleStepper

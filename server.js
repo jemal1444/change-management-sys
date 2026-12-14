@@ -4332,7 +4332,7 @@ function buildEnterpriseOverview() {
           id: `NTF-VND-SLA-${m.vendorId}`,
           severity: 'CRITICAL',
           module: 'Third-Party Vendor SLA',
-          target: 'VENDOR_SLA',
+          target: 'THIRD_PARTY_RISK',
           title: `${m.vendorName} response SLA breached (${m.responseTimeMs}ms > ${m.responseThresholdMs}ms)`,
           detail: `Uptime ${m.uptimePct}% vs ${m.targetSlaPct}% target · Dispatched to ${(m.dispatchChannels || []).join(', ')}`,
           timestamp: m.lastDispatchedAt || m.lastCheckedAt || nowIso(),

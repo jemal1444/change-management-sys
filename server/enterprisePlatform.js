@@ -843,7 +843,7 @@ export function registerEnterprisePlatformRoutes({
         recommendation: 'Surface SOP-02 and KEDB-01 directly to implementers on Core Banking and API Gateway tickets.',
         humanAuthRequired: false,
         authorizedRole: 'All Authenticated Staff',
-        targetView: 'KNOWLEDGE_BASE',
+        targetView: 'PROBLEMS',
       },
       {
         capability: 'Predictive Analytics',
@@ -852,7 +852,7 @@ export function registerEnterprisePlatformRoutes({
         recommendation: 'Promote EVT-2026-882 if dead-letter queue exceeds 500 messages and approve PKI renewal tickets.',
         humanAuthRequired: true,
         authorizedRole: 'IT Operations / Security Officer',
-        targetView: 'SLA',
+        targetView: 'CONFIG_COMPLIANCE',
       },
     ];
 

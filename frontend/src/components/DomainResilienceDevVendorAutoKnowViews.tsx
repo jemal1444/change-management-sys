@@ -96,26 +96,20 @@ export function DomainResilienceDevVendorAutoKnowView({
   );
 
   // ---------------- 08. VENDOR & THIRD PARTIES ----------------
-  if (
-    ['VENDOR_REGISTER', 'VENDOR_DUE_DILIGENCE', 'THIRD_PARTY_RISK', 'EXTERNAL_CONNECTIVITY'].includes(viewKey)
-  ) {
+  if (viewKey === 'VENDOR_REGISTER') {
     return (
       <div className="cat-stack">
         <AiIntelligenceBanner domain="Enterprise Risk" insights={platform.aiInsights} onNavigate={onNavigate} />
         {notices}
-        <VendorRiskScoringCalculator
-          initialAuditLog={platform.vendorRiskAuditLog}
-          initialSlaMonitors={platform.vendorSlaMonitors}
-          initialSlaDispatches={platform.vendorSlaDispatches}
-          actorEmail={authUser.email}
-          onDataSync={onReload}
-        />
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h3><BriefcaseBusiness size={16} /> Third-Party Vendor Governance &amp; External Connectivity</h3>
-              <p>Vendor security due diligence, risk rating, renewal tracking, and external mTLS links</p>
+              <h3><BriefcaseBusiness size={16} /> Third-Party Vendor Register &amp; External Connectivity</h3>
+              <p>Vendor security due diligence, SLA compliance, renewal tracking, and external mTLS links</p>
             </div>
+            <button type="button" className="btn-inline" onClick={() => onNavigate('THIRD_PARTY_RISK')}>
+              Open Risk Scoring
+            </button>
           </div>
           <div className="table-wrap">
             <table>
@@ -150,6 +144,22 @@ export function DomainResilienceDevVendorAutoKnowView({
             </table>
           </div>
         </section>
+      </div>
+    );
+  }
+
+  if (viewKey === 'THIRD_PARTY_RISK') {
+    return (
+      <div className="cat-stack">
+        <AiIntelligenceBanner domain="Enterprise Risk" insights={platform.aiInsights} onNavigate={onNavigate} />
+        {notices}
+        <VendorRiskScoringCalculator
+          initialAuditLog={platform.vendorRiskAuditLog}
+          initialSlaMonitors={platform.vendorSlaMonitors}
+          initialSlaDispatches={platform.vendorSlaDispatches}
+          actorEmail={authUser.email}
+          onDataSync={onReload}
+        />
       </div>
     );
   }

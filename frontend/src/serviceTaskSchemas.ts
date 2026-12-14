@@ -375,13 +375,9 @@ const AUTO_KNOW_WF = {
 
 export const SERVICE_TASK_SCHEMAS: Record<string, ServiceTaskSchema> = {
   // 01. Executive Intelligence
-  HOME: buildSchema('HOME', '01. Executive Intelligence', 'Command Center Operational Task', 'Initiate cross-domain operational action from executive command.', 'INCIDENT', 'HIGH', 'Core Banking', 'CBS-APP-PROD-01', 'IT Operations Command', INCIDENT_FIELDS, 'INCIDENT'),
+  HOME: buildSchema('HOME', '01. Executive Intelligence', 'Command Center 360 Overview Task', 'Initiate cross-domain operational action from Command Center 360 Overview.', 'INCIDENT', 'HIGH', 'Core Banking', 'CBS-APP-PROD-01', 'IT Operations Command', INCIDENT_FIELDS, 'INCIDENT'),
   EXECUTIVE: buildSchema('EXECUTIVE', '01. Executive Intelligence', 'Executive Board Risk / Action Directive', 'Log strategic risk or board governance directive.', 'RISK', 'HIGH', 'Enterprise Governance', 'BOARD-RISK-PORTFOLIO', 'Executive Risk Office', RISK_FIELDS, 'RISK'),
-  CIO_DASH: buildSchema('CIO_DASH', '01. Executive Intelligence', 'CIO / CTO Technology Delivery Action', 'Register strategic infrastructure, reliability, or delivery initiative.', 'CHANGE', 'HIGH', 'Core Banking', 'CBS-PLATFORM-01', 'Technology Delivery Office', CHANGE_FIELDS, 'CHANGE'),
-  CISO_DASH: buildSchema('CISO_DASH', '01. Executive Intelligence', 'CISO Security Posture Exception / Directive', 'Log executive security posture action or control hardening task.', 'RISK', 'CRITICAL', 'IS Security Governance', 'SECURITY-POSTURE-PLANE', 'CISO Office', RISK_FIELDS, 'RISK'),
-  SOC: buildSchema('SOC', '01. Executive Intelligence', 'SOC Threat Escalation & Triage Case', 'Escalate active SIEM correlation or perimeter threat event.', 'INCIDENT', 'CRITICAL', 'Perimeter Security', 'FGT-DMZ-01', 'SOC Tier 2', INCIDENT_FIELDS, 'SECURITY_OPS'),
   CHANGE_DASH: buildSchema('CHANGE_DASH', '01. Executive Intelligence', 'Controlled Request for Change (RFC)', 'Submit RFC into maker-checker CAB workflow with rollback & backup proof.', 'CHANGE', 'HIGH', 'Core Banking', 'CBS-DB-PROD-01', 'Change Management', CHANGE_FIELDS, 'CHANGE'),
-  RISK_DASH: buildSchema('RISK_DASH', '01. Executive Intelligence', 'Enterprise Risk Register Entry', 'Document inherent risk exposure, scoring matrix, and treatment plan.', 'RISK', 'HIGH', 'Enterprise Risk', 'RISK-PORTFOLIO', 'Risk Owner', RISK_FIELDS, 'RISK'),
 
   // 02. IT Service Management
   SERVICE_CATALOG: buildSchema('SERVICE_CATALOG', '02. IT Service Management', 'Service Catalog Request & Work Order', 'Create a standardized banking IT service request with SLA & approval gates.', 'TICKET', 'MEDIUM', 'Network Security', 'FGT-DMZ-01', 'Service Desk / NetSec', [
@@ -404,13 +400,11 @@ export const SERVICE_TASK_SCHEMAS: Record<string, ServiceTaskSchema> = {
     { id: 'justification', label: 'Request Justification & Duration *', type: 'textarea', placeholder: 'Specify exact scope and expiry...' },
     { id: 'approverRole', label: 'Required Approver Role *', type: 'text', defaultValue: 'IS Security Officer' },
   ], 'TICKET', 'SERVICE_REQUEST'),
-  SLA: buildSchema('SLA', '02. IT Service Management', 'SLA Escalation & Breach Remediation Record', 'Log SLA threshold breach, OLA/vendor escalation, and corrective action.', 'INCIDENT', 'HIGH', 'Core Banking', 'AMQ-CORE-01', 'Service Level Mgr', INCIDENT_FIELDS, 'INCIDENT'),
 
   // 03. Governance & Compliance
   RISK: buildSchema('RISK', '03. Governance & Compliance', 'Enterprise Technology Risk', 'Register strategic/IT risk with 5x5 inherent matrix and treatment plan.', 'RISK', 'HIGH', 'Enterprise Risk', 'RISK-REGISTER', 'Risk Owner', RISK_FIELDS, 'RISK'),
   IT_RISK_ASSESSMENT: buildSchema('IT_RISK_ASSESSMENT', '03. Governance & Compliance', 'RCSA Domain Risk & Control Self-Assessment', 'Document RCSA inherent/residual score against risk appetite tolerance.', 'RISK', 'HIGH', 'Core Banking', 'CBS-RCSA-PLANE', 'Risk & Control Owner', RISK_FIELDS, 'RISK'),
-  COMPLIANCE: buildSchema('COMPLIANCE', '03. Governance & Compliance', 'Regulatory Compliance Assessment', 'Map obligations across NBE, INSA, SWIFT CSP, ISO 27001, PCI-DSS, and NIST.', 'RISK', 'HIGH', 'Regulatory Compliance', 'NBE-ISO-CTRL', 'IS Security Manager', COMPLIANCE_FIELDS, 'COMPLIANCE'),
-  AUDIT: buildSchema('AUDIT', '03. Governance & Compliance', 'Audit Finding & CAPA Action', 'Register internal/external audit finding with remediation CAPA and auditor verification.', 'RISK', 'HIGH', 'Internal Audit', 'AUD-2026-FINDING', 'Audit Remediation Lead', COMPLIANCE_FIELDS, 'COMPLIANCE'),
+  COMPLIANCE: buildSchema('COMPLIANCE', '03. Governance & Compliance', 'Compliance & Audit Finding Assessment', 'Map obligations across NBE, INSA, SWIFT CSP, ISO 27001, PCI-DSS, NIST, and CAPA actions.', 'RISK', 'HIGH', 'Regulatory Compliance', 'NBE-ISO-CTRL', 'IS Security Manager', COMPLIANCE_FIELDS, 'COMPLIANCE'),
   EVIDENCE_VAULT: buildSchema('EVIDENCE_VAULT', '03. Governance & Compliance', 'Compliance Evidence Intake & Custody Record', 'Log chain-of-custody metadata ahead of SHA-256 immutable vault upload.', 'TICKET', 'MEDIUM', 'Governance & Audit', 'EVIDENCE-VAULT-STORE', 'Control Owner', COMPLIANCE_FIELDS, 'COMPLIANCE'),
   POLICY_MGMT: buildSchema('POLICY_MGMT', '03. Governance & Compliance', 'Governance Policy Draft & Attestation', 'Draft and publish controlled banking policy mapped to regulatory frameworks.', 'TICKET', 'MEDIUM', 'IS Security Governance', 'POLICY-REPOSITORY', 'IS Security Manager', COMPLIANCE_FIELDS, 'COMPLIANCE', 'POLICY'),
   CONTROL_LIBRARY: buildSchema('CONTROL_LIBRARY', '03. Governance & Compliance', 'Reusable Cross-Framework Control', 'Define or test reusable banking security control mapped across frameworks.', 'TICKET', 'MEDIUM', 'Regulatory Compliance', 'CTRL-LIBRARY-01', 'Control Governance', COMPLIANCE_FIELDS, 'COMPLIANCE'),
@@ -456,16 +450,14 @@ export const SERVICE_TASK_SCHEMAS: Record<string, ServiceTaskSchema> = {
   ACCESS_CERTIFICATION: buildSchema('ACCESS_CERTIFICATION', '07. Identity & Access', 'Periodic User Access Recertification Campaign', 'Launch quarterly entitlement review across Core Banking, SWIFT, and RBAC.', 'TICKET', 'HIGH', 'Identity & IAM', 'CERT-Q4-2026', 'System & Biz Owners', IAM_FIELDS, IAM_WF),
 
   // 08. Vendor & Third Parties
-  VENDOR_REGISTER: buildSchema('VENDOR_REGISTER', '08. Vendor & Third Parties', 'Third-Party Vendor Onboarding Entry', 'Register banking supplier with data classification, tier, and contract renewal.', 'ASSET', 'HIGH', 'Third-party Integration', 'VENDOR-REGISTER', 'Vendor Management', VENDOR_FIELDS, VENDOR_WF),
-  VENDOR_DUE_DILIGENCE: buildSchema('VENDOR_DUE_DILIGENCE', '08. Vendor & Third Parties', 'Vendor Security Due Diligence Assessment', 'Review ISO 27001, SOC 2 Type II, PCI/SWIFT attestations, and bridge letters.', 'RISK', 'HIGH', 'Third-party Integration', 'VENDOR-DD-QUEUE', 'Third-Party Risk', VENDOR_FIELDS, VENDOR_WF),
+  VENDOR_REGISTER: buildSchema('VENDOR_REGISTER', '08. Vendor & Third Parties', 'Vendor Register & Connectivity Entry', 'Register banking supplier with due diligence, contract renewal, and mTLS connectivity.', 'ASSET', 'HIGH', 'Third-party Integration', 'VENDOR-REGISTER', 'Vendor Management', VENDOR_FIELDS, VENDOR_WF),
   THIRD_PARTY_RISK: buildSchema('THIRD_PARTY_RISK', '08. Vendor & Third Parties', 'Third-Party Residual Risk & Concentration Case', 'Score vendor exposure, threshold exceptions, and 4th-party concentration risk.', 'RISK', 'CRITICAL', 'Third-party Integration', 'TPRM-ENGINE', 'Risk Owner / TPRM', VENDOR_FIELDS, VENDOR_WF),
-  EXTERNAL_CONNECTIVITY: buildSchema('EXTERNAL_CONNECTIVITY', '08. Vendor & Third Parties', 'External Partner Connectivity / mTLS Cutover', 'Replace legacy partner TLS/IPsec tunnels with mTLS 1.3 and strict allowlists.', 'CHANGE', 'HIGH', 'Third-party Integration', 'PARTNER-API-01', 'Network Security', VENDOR_FIELDS, VENDOR_WF),
 
   // 09. Platform Administration
   REPORTS_ANALYTICS: buildSchema('REPORTS_ANALYTICS', '09. Platform Administration', 'Board / Regulatory Reporting Pack Task', 'Prepare scheduled regulatory compliance or executive KPI report extract.', 'TICKET', 'MEDIUM', 'Executive Reporting', 'BI-ANALYTICS', 'Governance Reporting', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
   USER_MGMT: buildSchema('USER_MGMT', '09. Platform Administration', 'Built-in RBAC Account Lifecycle Request', 'Track user provisioning, role assignment, suspension, and SoD check.', 'TICKET', 'HIGH', 'Identity & RBAC', 'RBAC-USER-STORE', 'IS Security Director', IAM_FIELDS, IAM_WF),
   SYSTEM_CONFIG: buildSchema('SYSTEM_CONFIG', '09. Platform Administration', 'Platform Security & SLA Configuration Change', 'Modify critical SLA timers, MFA policy, or blackout strictness.', 'CHANGE', 'HIGH', 'Governance Platform', 'SYS-CONFIG', 'System Administration', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
-  ENTERPRISE_SUITE: buildSchema('ENTERPRISE_SUITE', '09. Platform Administration', 'Enterprise Suite Cross-Module Action', 'Initiate PKI, exception, vendor risk, or governance suite workflow record.', 'RISK', 'HIGH', 'Enterprise Governance', 'BITSCOM-SUITE', 'Enterprise Security', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
+  ENTERPRISE_SUITE: buildSchema('ENTERPRISE_SUITE', '09. Platform Administration', 'Enterprise Suite Cross-Module Action', 'Initiate PKI, exception, or governance suite workflow record.', 'RISK', 'HIGH', 'Enterprise Governance', 'BITSCOM-SUITE', 'Enterprise Security', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
 };
 
 export function getServiceTaskSchema(navKey: string): ServiceTaskSchema {

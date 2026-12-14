@@ -15,7 +15,6 @@ import {
   CircleAlert,
   ClipboardCheck,
   Clock3,
-  Cpu,
   Database,
   FileCheck2,
   FileText,
@@ -90,7 +89,6 @@ import {
 import { getPlatformState, PlatformStateData } from './platformApi';
 import { ServiceTaskRecordModal } from './components/ServiceTaskRecordModal';
 import { getServiceTaskSchema } from './serviceTaskSchemas';
-import { ExecutiveIntelligenceSubViews } from './components/DomainExecutiveViews';
 import {
   ControlLibraryView,
   ItRiskAssessmentView,
@@ -112,7 +110,6 @@ import {
   IdentitySodView,
   MyApprovalsView,
   ProblemRcaView,
-  SlaEscalationView,
   VulnerabilityView,
 } from './EnterpriseModules';
 import { MainCommandDashboard } from './MainCommandDashboard';
@@ -147,34 +144,20 @@ const dashboardCategories: {
     icon: ShieldCheck,
   },
   {
-    key: 'SOC',
-    label: 'SOC dashboard',
-    short: 'SOC',
-    desc: 'Security alerts, incident severity and response performance.',
-    icon: Flame,
-  },
-  {
     key: 'CHANGE_DASH',
     label: 'Change dashboard',
     short: 'Change',
     desc: 'CAB approvals, upcoming changes and failed implementations.',
     icon: GitPullRequest,
   },
-  {
-    key: 'RISK_DASH',
-    label: 'Risk dashboard',
-    short: 'Risk',
-    desc: 'Risk heatmap, treatment progress and overdue risks.',
-    icon: ShieldAlert,
-  },
 ];
 
-const DASH_KEYS = new Set<string>(['HOME', 'EXECUTIVE', 'SOC', 'CHANGE_DASH', 'RISK_DASH']);
+const DASH_KEYS = new Set<string>(['HOME', 'EXECUTIVE', 'CHANGE_DASH']);
 
 function getDefaultViewForRole(role: string): string {
-  if (role === 'IS Security Officer' || role === 'Incident Responder') return 'SOC';
+  if (role === 'IS Security Officer' || role === 'Incident Responder') return 'SECURITY_OPS';
   if (role === 'Change Manager' || role === 'CAB Member') return 'CHANGE_DASH';
-  if (role === 'Risk Owner') return 'RISK_DASH';
+  if (role === 'Risk Owner') return 'RISK';
   if (role === 'Internal Auditor') return 'COMPLIANCE';
   if (role === 'Executive') return 'EXECUTIVE';
   return 'HOME';
@@ -184,13 +167,9 @@ const nav = [
   {
     label: '01. Executive Intelligence',
     items: [
-      { label: 'Command center', icon: LayoutDashboard, key: 'HOME' },
+      { label: 'Command Center 360 Overview', icon: LayoutDashboard, key: 'HOME' },
       { label: 'Executive dashboard', icon: ShieldCheck, key: 'EXECUTIVE' },
-      { label: 'CIO / CTO dashboard', icon: Cpu, key: 'CIO_DASH' },
-      { label: 'CISO security posture', icon: Shield, key: 'CISO_DASH' },
-      { label: 'SOC dashboard', icon: Flame, key: 'SOC' },
       { label: 'Change dashboard', icon: GitPullRequest, key: 'CHANGE_DASH' },
-      { label: 'Risk intelligence', icon: ShieldAlert, key: 'RISK_DASH' },
     ],
   },
   {
@@ -204,7 +183,6 @@ const nav = [
       { label: 'Change calendar', icon: CalendarClock, key: 'CALENDAR' },
       { label: 'Release management', icon: Rocket, key: 'RELEASE_MGMT' },
       { label: 'Service requests', icon: ClipboardCheck, key: 'SERVICE_REQUESTS' },
-      { label: 'SLA management', icon: Clock3, key: 'SLA' },
     ],
   },
   {
@@ -212,8 +190,7 @@ const nav = [
     items: [
       { label: 'Enterprise risk', icon: ShieldAlert, key: 'RISK' },
       { label: 'IT risk assessment (RCSA)', icon: Activity, key: 'IT_RISK_ASSESSMENT' },
-      { label: 'Compliance management', icon: Shield, key: 'COMPLIANCE' },
-      { label: 'Audit management', icon: FileWarning, key: 'AUDIT' },
+      { label: 'Compliance & audit', icon: Shield, key: 'COMPLIANCE' },
       { label: 'Evidence repository', icon: LockKeyhole, key: 'EVIDENCE_VAULT' },
       { label: 'Policy management', icon: FileText, key: 'POLICY_MGMT' },
       { label: 'Control library', icon: ShieldCheck, key: 'CONTROL_LIBRARY' },
@@ -242,7 +219,7 @@ const nav = [
       { label: 'Server & EDR mgmt', icon: Server, key: 'SERVER_MGMT' },
       { label: 'Database governance', icon: Database, key: 'DATABASE_MGMT' },
       { label: 'Software & licenses', icon: Wallet, key: 'SOFTWARE_LICENSES' },
-      { label: 'Infra monitoring', icon: Cpu, key: 'INFRA_MONITORING' },
+      { label: 'Infra monitoring', icon: Activity, key: 'INFRA_MONITORING' },
     ],
   },
   {
@@ -270,10 +247,8 @@ const nav = [
   {
     label: '08. Vendor & Third Parties',
     items: [
-      { label: 'Vendor register', icon: BriefcaseBusiness, key: 'VENDOR_REGISTER' },
-      { label: 'Due diligence', icon: ClipboardCheck, key: 'VENDOR_DUE_DILIGENCE' },
+      { label: 'Vendor register & connectivity', icon: BriefcaseBusiness, key: 'VENDOR_REGISTER' },
       { label: 'Third-party risk', icon: ShieldAlert, key: 'THIRD_PARTY_RISK' },
-      { label: 'External connectivity', icon: Network, key: 'EXTERNAL_CONNECTIVITY' },
     ],
   },
   {
@@ -321,7 +296,6 @@ export default function App() {
   const [dashData, setDashData] = useState<DashboardCategoriesData | null>(null);
   const [enterpriseData, setEnterpriseData] = useState<EnterpriseOverviewData | null>(null);
   const [platformData, setPlatformData] = useState<PlatformStateData | null>(null);
-  const [navSearch, setNavSearch] = useState('');
   const [openGroupLabel, setOpenGroupLabel] = useState<string>('01. Executive Intelligence');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -568,21 +542,20 @@ export default function App() {
       ENTERPRISE_SUITE: 'Additional enterprise modules',
       IDENTITY: 'Identity, RBAC & SoD',
       APPROVALS: 'My approvals & workflow engine',
-      SLA: 'Shared SLA & Escalation Ladder',
       CALENDAR: 'Change calendar & blackout windows',
       VULNERABILITIES: 'Vulnerability management',
       PROBLEMS: 'Problem management',
-      SECURITY_OPS: 'Security operations',
+      SECURITY_OPS: 'SOC operations',
       COMPLIANCE: 'Compliance & audit',
-      AUDIT: 'Audit findings & remediation',
+      AUDIT: 'Compliance & audit',
       EVIDENCE_VAULT: 'Protected Evidence Vault',
     } as Record<string, string>)[active] ||
-    'Command center';
+    'Command Center 360 Overview';
 
   const headingTitle =
     active === 'HOME'
       ? viewRole === 'ADMIN'
-        ? 'Security command center'
+        ? 'Command Center 360 Overview'
         : 'My workspace'
       : title;
 
@@ -661,38 +634,10 @@ export default function App() {
             <X size={18} />
           </button>
         </div>
-        <div className="workspace">
-          <div className="workspace-logo">B</div>
-          <div>
-            <b>Bank Enterprise</b>
-            <small>Security Division</small>
-          </div>
-          <ChevronDown size={15} />
-        </div>
-        {viewRole === 'ADMIN' && (
-          <div className="nav-filter-box">
-            <Search size={14} />
-            <input
-              value={navSearch}
-              onChange={(e) => setNavSearch(e.target.value)}
-              placeholder="Filter 09 domains & modules..."
-              aria-label="Filter navigation modules"
-            />
-          </div>
-        )}
         <div className="nav-scroll">
           {(viewRole === 'ADMIN' ? nav : userNav).map((group) => {
-            const q = navSearch.trim().toLowerCase();
-            const visibleItems = q
-              ? group.items.filter(
-                  (i) =>
-                    i.label.toLowerCase().includes(q) ||
-                    group.label.toLowerCase().includes(q)
-                )
-              : group.items;
-            if (q && visibleItems.length === 0) return null;
             const hasActive = group.items.some((i) => i.key === active);
-            const isExpanded = Boolean(q) || openGroupLabel === group.label;
+            const isExpanded = openGroupLabel === group.label;
             return (
               <section className="nav-group" key={group.label}>
                 <button
@@ -714,7 +659,7 @@ export default function App() {
                 </button>
                 {isExpanded && (
                   <div className="nav-group-items">
-                    {visibleItems.map((item) => (
+                    {group.items.map((item) => (
                       <button
                         key={item.key}
                         className={`nav-item ${active === item.key ? 'active' : ''}`}
@@ -747,10 +692,6 @@ export default function App() {
             </span>
             <i />
           </div>
-          <button className="nav-item" onClick={() => setActive('IDENTITY')}>
-            <Settings size={18} />
-            <span>Identity &amp; MFA</span>
-          </button>
           <div className="profile">
             <div className="avatar">{initials}</div>
             <div className="profile-info">
@@ -880,7 +821,7 @@ export default function App() {
                 onClick={() => setActive('HOME')}
               >
                 <LayoutDashboard size={15} />
-                <span>Overview</span>
+                <span>Command Center 360 Overview</span>
               </button>
               {dashboardCategories.map((cat) => (
                 <button
@@ -914,43 +855,12 @@ export default function App() {
               />
             ) : active === 'EXECUTIVE' && dashData ? (
               <ExecutiveDashboard data={dashData.executive} onNavigate={setActive} />
-            ) : active === 'SOC' && dashData ? (
-              <SocDashboard
-                data={dashData.soc}
-                onAlertAction={handleAlertAction}
-                onUpdateIncidentStatus={handleUpdateIncidentStatus}
-                onAdvanceWorkflow={handleAdvanceWorkflow}
-                securityOps={
-                  enterpriseData
-                    ? {
-                        integrations: enterpriseData.integrations,
-                        automationRules: enterpriseData.automationRules,
-                      }
-                    : undefined
-                }
-                onRunAutomation={(id) =>
-                  handleEnterpriseAction(
-                    id,
-                    () => runAutomationRule(id),
-                    'Unable to trigger SOAR playbook.'
-                  )
-                }
-                busyId={busyId}
-                onNavigate={setActive}
-              />
             ) : active === 'CHANGE_DASH' && dashData ? (
               <ChangeDashboard
                 data={dashData.change}
                 onCabDecision={handleCabDecision}
                 busyId={busyId}
                 onNavigate={setActive}
-              />
-            ) : active === 'RISK_DASH' && dashData ? (
-              <RiskDashboard
-                data={dashData.risk}
-                onUpdateTreatment={handleRiskTreatment}
-                onAdvanceWorkflow={(id, step) => handleAdvanceWorkflow('RECORD', id, step)}
-                busyId={busyId}
               />
             ) : (
               <MainCommandDashboard
@@ -999,8 +909,6 @@ export default function App() {
               busyId={busyId}
               onNavigate={setActive}
             />
-          ) : active === 'SLA' ? (
-            <SlaEscalationView onNavigate={setActive} />
           ) : (active === 'CALENDAR' || active === 'CHANGE') && enterpriseData ? (
             <ChangeWorkspaceView
               data={enterpriseData}
@@ -1118,14 +1026,6 @@ export default function App() {
               onNavigate={setActive}
               busyId={busyId}
             />
-          ) : (active === 'CIO_DASH' || active === 'CISO_DASH') && platformData ? (
-            <ExecutiveIntelligenceSubViews
-              mode={active as 'CIO_DASH' | 'CISO_DASH'}
-              platform={platformData}
-              dashData={dashData}
-              enterpriseData={enterpriseData}
-              onNavigate={setActive}
-            />
           ) : active === 'SERVICE_CATALOG' && platformData ? (
             <ServiceCatalogView
               platform={platformData}
@@ -1202,9 +1102,7 @@ export default function App() {
             />
           ) : [
               'VENDOR_REGISTER',
-              'VENDOR_DUE_DILIGENCE',
               'THIRD_PARTY_RISK',
-              'EXTERNAL_CONNECTIVITY',
               'REPORTS_ANALYTICS',
               'USER_MGMT',
               'SYSTEM_CONFIG',

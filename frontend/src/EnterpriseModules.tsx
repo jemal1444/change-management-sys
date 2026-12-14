@@ -38,6 +38,7 @@ import {
   Users,
   Workflow,
   X,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import { jsPDF } from 'jspdf';
@@ -575,6 +576,332 @@ function getChangeRiskTier(c: CabChangeItem): 'CRITICAL' | 'HIGH' | 'MEDIUM' | '
   return 'MEDIUM';
 }
 
+function pureSha256Hex(message: string): string {
+  const K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const bytes = new TextEncoder().encode(message);
+  const bitLen = bytes.length * 8;
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+
+  for (let i = 0; i < paddedLen; i += 64) {
+    for (let t = 0; t < 16; t++) w[t] = view.getUint32(i + t * 4, false);
+    for (let t = 16; t < 64; t++) {
+      const s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+      const s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+      w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let t = 0; t < 64; t++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[t] + w[t]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+  }
+  return [h0, h1, h2, h3, h4, h5, h6, h7].map((v) => v.toString(16).padStart(8, '0')).join('');
+}
+
+async function computeSha256Hex(message: string): Promise<string> {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.subtle) {
+    try {
+      const encoded = new TextEncoder().encode(message);
+      const digest = await globalThis.crypto.subtle.digest('SHA-256', encoded);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {
+      return pureSha256Hex(message);
+    }
+  }
+  return pureSha256Hex(message);
+}
+
+function escapeCsvCell(raw: unknown): string {
+  const str = String(raw ?? '');
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+function getNumericRiskScore(c: CabChangeItem): number {
+  if (typeof c.riskScore === 'number' && !Number.isNaN(c.riskScore)) {
+    return c.riskScore;
+  }
+  const tier = getChangeRiskTier(c);
+  if (tier === 'CRITICAL') return 15;
+  if (tier === 'HIGH') return 12;
+  if (tier === 'MEDIUM') return 8;
+  return 5;
+}
+
+function getChangeTimestampIso(c: CabChangeItem): string {
+  return (
+    c.plannedStart ||
+    c.plannedEnd ||
+    c.approvals?.[0]?.decidedAt ||
+    c.pir?.completedAt ||
+    ''
+  );
+}
+
+export function CabRiskScoreTrendChart({ changes }: { changes: CabChangeItem[] }) {
+  const [timelineMode, setTimelineMode] = useState<'DATE' | 'RFC'>('DATE');
+
+  const sortedChanges = useMemo(() => {
+    return [...changes].sort((a, b) => {
+      const ta = new Date(getChangeTimestampIso(a)).getTime() || 0;
+      const tb = new Date(getChangeTimestampIso(b)).getTime() || 0;
+      return ta - tb;
+    });
+  }, [changes]);
+
+  const dateSeries = useMemo(() => {
+    const byDay = new Map<
+      string,
+      {
+        dayKey: string;
+        label: string;
+        scores: number[];
+        criticalHigh: number;
+        mediumLow: number;
+        keys: string[];
+      }
+    >();
+    for (const c of sortedChanges) {
+      const iso = getChangeTimestampIso(c);
+      const dt = iso ? new Date(iso) : null;
+      const valid = dt && !Number.isNaN(dt.getTime());
+      const dayKey = valid ? dt.toISOString().slice(0, 10) : 'UNSCHEDULED';
+      const label = valid
+        ? dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+        : 'Unscheduled';
+      const score = getNumericRiskScore(c);
+      const tier = getChangeRiskTier(c);
+      const bucket = byDay.get(dayKey) || {
+        dayKey,
+        label,
+        scores: [],
+        criticalHigh: 0,
+        mediumLow: 0,
+        keys: [],
+      };
+      bucket.scores.push(score);
+      if (tier === 'CRITICAL' || tier === 'HIGH') bucket.criticalHigh += 1;
+      else bucket.mediumLow += 1;
+      bucket.keys.push(c.changeKey);
+      byDay.set(dayKey, bucket);
+    }
+    return Array.from(byDay.values()).map((b) => {
+      const sum = b.scores.reduce((acc, n) => acc + n, 0);
+      const avg = Number((sum / b.scores.length).toFixed(1));
+      const peak = Math.max(...b.scores);
+      const floor = Math.min(...b.scores);
+      return {
+        label: b.label,
+        avgScore: avg,
+        peakScore: peak,
+        minScore: floor,
+        criticalHigh: b.criticalHigh,
+        mediumLow: b.mediumLow,
+        rfcCount: b.scores.length,
+        rfcList: b.keys.join(', '),
+      };
+    });
+  }, [sortedChanges]);
+
+  const rfcSeries = useMemo(() => {
+    return sortedChanges.map((c) => {
+      const iso = getChangeTimestampIso(c);
+      const dt = iso ? new Date(iso) : null;
+      const dateStr =
+        dt && !Number.isNaN(dt.getTime())
+          ? dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+          : 'Unscheduled';
+      const score = getNumericRiskScore(c);
+      const tier = getChangeRiskTier(c);
+      return {
+        label: c.changeKey.replace('CHG-2026-', '#'),
+        dateStr,
+        avgScore: score,
+        peakScore: tier === 'CRITICAL' || tier === 'HIGH' ? score : null,
+        minScore: tier === 'MEDIUM' || tier === 'LOW' ? score : null,
+        rfcCount: 1,
+        rfcList: `${c.changeKey} (${tier})`,
+      };
+    });
+  }, [sortedChanges]);
+
+  const chartData = timelineMode === 'DATE' ? dateSeries : rfcSeries;
+  const avgOverall = useMemo(() => {
+    if (!sortedChanges.length) return 0;
+    const total = sortedChanges.reduce((s, c) => s + getNumericRiskScore(c), 0);
+    return Number((total / sortedChanges.length).toFixed(1));
+  }, [sortedChanges]);
+
+  const distribution = useMemo(() => {
+    const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
+    for (const c of sortedChanges) {
+      counts[getChangeRiskTier(c)] += 1;
+    }
+    return counts;
+  }, [sortedChanges]);
+
+  return (
+    <div className="cab-risk-trend-card" aria-label="CAB risk score trend over time">
+      <div className="cab-voting-subhead" style={{ marginBottom: 8 }}>
+        <div>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <TrendingUp size={14} /> CAB Risk Score Distribution &amp; Trend Over Time
+          </span>
+          <small className="cat-meta-text" style={{ display: 'block', marginTop: 2 }}>
+            Matrix score trajectory (4–16 scale) · Avg: <b>{avgOverall}/16</b> · Crit:{' '}
+            <b>{distribution.CRITICAL}</b> · High: <b>{distribution.HIGH}</b> · Med:{' '}
+            <b>{distribution.MEDIUM}</b> · Low: <b>{distribution.LOW}</b>
+          </small>
+        </div>
+        <div className="seg-filter" role="tablist" aria-label="Risk trend timeline mode">
+          <button
+            type="button"
+            className={timelineMode === 'DATE' ? 'active' : ''}
+            onClick={() => setTimelineMode('DATE')}
+          >
+            By Date Window
+          </button>
+          <button
+            type="button"
+            className={timelineMode === 'RFC' ? 'active' : ''}
+            onClick={() => setTimelineMode('RFC')}
+          >
+            By RFC Timeline
+          </button>
+        </div>
+      </div>
+
+      {chartData.length ? (
+        <div className="cab-risk-trend-chart-box">
+          <ResponsiveContainer width="100%" height={225}>
+            <LineChart data={chartData} margin={{ top: 12, right: 20, left: -14, bottom: 2 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#182436" />
+              <XAxis
+                dataKey="label"
+                tick={{ fontSize: 11, fill: '#8ea0b8' }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                domain={[0, 16]}
+                ticks={[0, 4, 7, 11, 14, 16]}
+                tick={{ fontSize: 11, fill: '#8ea0b8' }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                contentStyle={DARK_TOOLTIP}
+                formatter={(value: any, name: any) => [`${value} / 16 pts`, name]}
+                labelFormatter={(label: any, payload: any) => {
+                  const row = payload?.[0]?.payload;
+                  if (!row) return String(label);
+                  return timelineMode === 'DATE'
+                    ? `${label} · ${row.rfcCount} RFC(s): ${row.rfcList}`
+                    : `${row.rfcList} (${row.dateStr})`;
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <ReferenceLine
+                y={11}
+                stroke="#f59e0b"
+                strokeDasharray="4 4"
+                label={{
+                  value: 'High Risk CAB Gate (11)',
+                  position: 'insideTopRight',
+                  fill: '#fbbf24',
+                  fontSize: 10,
+                }}
+              />
+              <ReferenceLine
+                y={14}
+                stroke="#f43f5e"
+                strokeDasharray="3 3"
+                label={{
+                  value: 'Critical CISO Gate (14)',
+                  position: 'insideTopLeft',
+                  fill: '#fda4af',
+                  fontSize: 10,
+                }}
+              />
+              <Line
+                type="monotone"
+                dataKey="avgScore"
+                name={timelineMode === 'DATE' ? 'Avg Risk Score' : 'RFC Risk Score'}
+                stroke="#38bdf8"
+                strokeWidth={2.5}
+                dot={{ r: 4, fill: '#38bdf8' }}
+                activeDot={{ r: 6 }}
+              />
+              {timelineMode === 'DATE' && (
+                <>
+                  <Line
+                    type="monotone"
+                    dataKey="peakScore"
+                    name="Peak Risk Score"
+                    stroke="#f43f5e"
+                    strokeWidth={2}
+                    dot={{ r: 3.5, fill: '#f43f5e' }}
+                    activeDot={{ r: 5 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="minScore"
+                    name="Min Risk Score"
+                    stroke="#10b981"
+                    strokeWidth={1.8}
+                    strokeDasharray="4 3"
+                    dot={{ r: 3, fill: '#10b981' }}
+                  />
+                </>
+              )}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      ) : (
+        <div className="empty" style={{ padding: '20px 10px' }}>
+          No RFC risk scores match the active governance body and risk tier filters.
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function CabEcabVotingSignoffPanel({
   changes,
   authUser,
@@ -596,6 +923,7 @@ export function CabEcabVotingSignoffPanel({
 }) {
   const [bodyFilter, setBodyFilter] = useState<'ALL' | 'CAB' | 'ECAB'>('ALL');
   const [riskFilter, setRiskFilter] = useState<'ALL' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>('ALL');
+  const [ledgerSearch, setLedgerSearch] = useState('');
   const [selectedRfcId, setSelectedRfcId] = useState<string>('');
   const [stageOverride, setStageOverride] = useState<string>('CAB');
   const [rationale, setRationale] = useState('');
@@ -604,6 +932,38 @@ export function CabEcabVotingSignoffPanel({
   const [voteError, setVoteError] = useState('');
   const [recentDecisionIds, setRecentDecisionIds] = useState<string[]>([]);
   const knownDecisionIdsRef = useRef<Set<string> | null>(null);
+  const [submittingBallot, setSubmittingBallot] = useState<
+    'APPROVE' | 'APPROVE_CONDITIONAL' | 'DEFER' | 'REJECT' | null
+  >(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [csvExportSeal, setCsvExportSeal] = useState<{
+    filename: string;
+    rootHash: string;
+    recordCount: number;
+    exportedAt: string;
+  } | null>(null);
+  const [counterPulse, setCounterPulse] = useState<{
+    approveDelta: number;
+    conditionalDelta: number;
+    deferDelta: number;
+    rejectDelta: number;
+    totalDelta: number;
+  } | null>(null);
+  const prevTalliesRef = useRef<{
+    approve: number;
+    conditional: number;
+    defer: number;
+    reject: number;
+    total: number;
+  } | null>(null);
+  const [ballotTransition, setBallotTransition] = useState<{
+    decision: 'APPROVE' | 'APPROVE_CONDITIONAL' | 'DEFER' | 'REJECT';
+    changeKey: string;
+    stage: string;
+    approverId: string;
+    timestamp: string;
+    detail: string;
+  } | null>(null);
 
   const isEcabType = (changeType?: string) =>
     ['EMERGENCY', 'EXPEDITED'].includes(String(changeType || '').toUpperCase());
@@ -718,6 +1078,52 @@ export function CabEcabVotingSignoffPanel({
     );
   }, [changes, bodyFilter, riskFilter]);
 
+  const filteredLedger = useMemo(() => {
+    const q = ledgerSearch.trim().toLowerCase();
+    if (!q) return immutableLedger;
+    return immutableLedger.filter((entry) =>
+      `${entry.approver} ${entry.approverRole} ${entry.changeKey} ${entry.changeTitle} ${entry.stage} ${entry.decision} ${entry.comments} ${entry.conditions || ''} ${entry.riskTier} ${entry.body}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [immutableLedger, ledgerSearch]);
+
+  const ballotTallies = useMemo(() => {
+    let approve = 0;
+    let conditional = 0;
+    let defer = 0;
+    let reject = 0;
+    for (const entry of immutableLedger) {
+      if (entry.decision === 'APPROVE') approve += 1;
+      else if (entry.decision === 'APPROVE_CONDITIONAL') conditional += 1;
+      else if (entry.decision === 'DEFER') defer += 1;
+      else if (entry.decision === 'REJECT') reject += 1;
+    }
+    return {
+      approve,
+      conditional,
+      defer,
+      reject,
+      total: immutableLedger.length,
+    };
+  }, [immutableLedger]);
+
+  useEffect(() => {
+    const prev = prevTalliesRef.current;
+    prevTalliesRef.current = ballotTallies;
+    if (!prev) return;
+    const approveDelta = Math.max(0, ballotTallies.approve - prev.approve);
+    const conditionalDelta = Math.max(0, ballotTallies.conditional - prev.conditional);
+    const deferDelta = Math.max(0, ballotTallies.defer - prev.defer);
+    const rejectDelta = Math.max(0, ballotTallies.reject - prev.reject);
+    const totalDelta = Math.max(0, ballotTallies.total - prev.total);
+    if (approveDelta || conditionalDelta || deferDelta || rejectDelta || totalDelta) {
+      setCounterPulse({ approveDelta, conditionalDelta, deferDelta, rejectDelta, totalDelta });
+      const timer = window.setTimeout(() => setCounterPulse(null), 3200);
+      return () => window.clearTimeout(timer);
+    }
+  }, [ballotTallies]);
+
   const approverId = authUser?.email || 'cab-officer@bank.local';
   const approverRole = authUser?.role || 'CAB Member';
   const sodSelfConflict =
@@ -732,6 +1138,7 @@ export function CabEcabVotingSignoffPanel({
       ? 2
       : 1
   );
+  const quorumPct = Math.min(100, Math.round((activeCabVotes / Math.max(1, requiredQuorum)) * 100));
 
   const castVote = async (
     decision: 'APPROVE' | 'APPROVE_CONDITIONAL' | 'DEFER' | 'REJECT'
@@ -739,7 +1146,9 @@ export function CabEcabVotingSignoffPanel({
     if (!activeRfc) return;
     setVoteError('');
     setVoteNotice('');
+    setSubmittingBallot(decision);
     try {
+      const targetStage = stageOverride || activeRfc.nextStage || 'CAB';
       const fallbackNotes: Record<typeof decision, string> = {
         APPROVE: `Signed off via ${isEcabType(activeRfc.changeType) ? 'ECAB' : 'CAB'} Voting Panel`,
         APPROVE_CONDITIONAL: 'Conditionally approved pending pre-cutover & DR verification',
@@ -748,18 +1157,168 @@ export function CabEcabVotingSignoffPanel({
       };
       await onVoteChange(
         activeRfc.id,
-        stageOverride || activeRfc.nextStage || 'CAB',
+        targetStage,
         decision,
         rationale.trim() || fallbackNotes[decision],
         decision === 'APPROVE_CONDITIONAL' ? conditions.trim() || rationale.trim() : undefined
       );
+      const nowIso = new Date().toISOString();
+      const nextVotes =
+        targetStage === 'CAB' && ['APPROVE', 'APPROVE_CONDITIONAL'].includes(decision)
+          ? activeCabVotes + 1
+          : activeCabVotes;
+      const detail =
+        decision === 'REJECT'
+          ? `RFC ${activeRfc.changeKey} rejected at ${targetStage} stage — deployment blocked & owner notified.`
+          : decision === 'DEFER'
+          ? `RFC ${activeRfc.changeKey} deferred for additional UAT/rollback evidence.`
+          : targetStage === 'CAB'
+          ? `CAB Quorum updated (${activeCabVotes}/${requiredQuorum} → ${nextVotes}/${requiredQuorum}).`
+          : `${targetStage} governance gate approved; advancing workflow toward CAB sign-off.`;
+      setBallotTransition({
+        decision,
+        changeKey: activeRfc.changeKey,
+        stage: targetStage,
+        approverId,
+        timestamp: nowIso,
+        detail,
+      });
       setVoteNotice(
-        `Recorded ${decision} by ${approverId} on ${activeRfc.changeKey} (${stageOverride}) at ${new Date().toISOString()}`
+        `Recorded ${decision} by ${approverId} on ${activeRfc.changeKey} (${targetStage}) at ${nowIso}`
       );
       setRationale('');
       setConditions('');
     } catch (err: any) {
       setVoteError(err?.message || 'Unable to record governance vote.');
+    } finally {
+      setSubmittingBallot(null);
+    }
+  };
+
+  const handleExportCryptographicCsv = async () => {
+    if (!immutableLedger.length || exportingCsv) return;
+    setExportingCsv(true);
+    setVoteError('');
+    try {
+      const chronological = [...immutableLedger].sort(
+        (a, b) => new Date(a.decidedAt).getTime() - new Date(b.decidedAt).getTime()
+      );
+      const header = [
+        'Sequence',
+        'Record_ID',
+        'RFC_Key',
+        'RFC_Title',
+        'Risk_Tier',
+        'Governance_Body',
+        'Approval_Stage',
+        'Approver_ID',
+        'Approver_Role',
+        'Decision_State',
+        'Rationale_Notes',
+        'Conditions',
+        'Local_Timestamp',
+        'Immutable_UTC_Timestamp',
+        'Previous_Chain_SHA256',
+        'Entry_SHA256',
+      ];
+      const rows: string[] = [header.map(escapeCsvCell).join(',')];
+      let prevHash = 'GENESIS_BITSCOM_CAB_AUDIT_V1';
+      const entryHashes: string[] = [];
+
+      for (let i = 0; i < chronological.length; i++) {
+        const e = chronological[i];
+        const utcTs = new Date(e.decidedAt).toISOString();
+        const localTs = new Date(e.decidedAt).toLocaleString();
+        const canonicalPayload = [
+          prevHash,
+          String(i + 1),
+          e.id,
+          e.changeKey,
+          e.riskTier,
+          e.body,
+          e.stage,
+          e.approver,
+          e.approverRole,
+          e.decision,
+          e.comments || '',
+          e.conditions || '',
+          utcTs,
+        ].join('|');
+        const entryHash = await computeSha256Hex(canonicalPayload);
+        entryHashes.push(entryHash);
+        rows.push(
+          [
+            i + 1,
+            e.id,
+            e.changeKey,
+            e.changeTitle,
+            e.riskTier,
+            e.body,
+            e.stage,
+            e.approver,
+            e.approverRole,
+            e.decision,
+            e.comments,
+            e.conditions || '',
+            localTs,
+            utcTs,
+            prevHash,
+            entryHash,
+          ]
+            .map(escapeCsvCell)
+            .join(',')
+        );
+        prevHash = entryHash;
+      }
+
+      const exportedAt = new Date().toISOString();
+      const rootPayload = `${prevHash}|${entryHashes.length}|${exportedAt}|${approverId}|${bodyFilter}|${riskFilter}`;
+      const rootHash = await computeSha256Hex(rootPayload);
+      rows.push(
+        [
+          'CRYPTOGRAPHIC_SEAL',
+          'BITSCOM-CAB-MANIFEST',
+          `BODY:${bodyFilter}`,
+          `RISK:${riskFilter}`,
+          'SEALED',
+          'CAB/ECAB',
+          'FINAL',
+          approverId,
+          approverRole,
+          'SHA256_VERIFIED',
+          `Total ${chronological.length} immutable ballot records chained from GENESIS_BITSCOM_CAB_AUDIT_V1`,
+          `RootReportSHA256=${rootHash}`,
+          new Date(exportedAt).toLocaleString(),
+          exportedAt,
+          prevHash,
+          rootHash,
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+
+      const csvContent = `\uFEFF${rows.join('\r\n')}\r\n`;
+      const filename = `bitscom-cab-immutable-audit-${exportedAt.slice(0, 10)}.csv`;
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+
+      setCsvExportSeal({
+        filename,
+        rootHash,
+        recordCount: chronological.length,
+        exportedAt,
+      });
+    } catch {
+      setVoteError('Unable to generate cryptographic CAB CSV audit export.');
+    } finally {
+      setExportingCsv(false);
     }
   };
 
@@ -807,10 +1366,173 @@ export function CabEcabVotingSignoffPanel({
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className="btn-inline primary"
+            disabled={exportingCsv || immutableLedger.length === 0}
+            onClick={handleExportCryptographicCsv}
+            title="Download SHA-256 hash-chained CSV audit report of CAB & ECAB ballots"
+          >
+            <Download size={13} /> {exportingCsv ? 'Signing CSV...' : 'Export Cryptographic CSV'}
+          </button>
         </div>
       </div>
 
-      {voteNotice && (
+      {/* Live Animated Ballot Counters */}
+      <div className="cab-live-counters-grid" aria-live="polite" aria-label="Live CAB ballot counters">
+        <div
+          className={`cab-counter-card approve ${counterPulse?.approveDelta ? 'pulse-approve' : ''}`}
+        >
+          <div className="cab-counter-top">
+            <span>APPROVE BALLOTS</span>
+            {counterPulse?.approveDelta ? (
+              <em className="cab-counter-delta approve">+{counterPulse.approveDelta}</em>
+            ) : null}
+          </div>
+          <strong
+            key={`approve-${ballotTallies.approve}`}
+            className={`tabular-nums ${counterPulse?.approveDelta ? 'cab-counter-num-pop' : ''}`}
+          >
+            {ballotTallies.approve}
+          </strong>
+          <small>Unconditional sign-offs</small>
+        </div>
+
+        <div
+          className={`cab-counter-card conditional ${counterPulse?.conditionalDelta ? 'pulse-conditional' : ''}`}
+        >
+          <div className="cab-counter-top">
+            <span>CONDITIONAL</span>
+            {counterPulse?.conditionalDelta ? (
+              <em className="cab-counter-delta conditional">+{counterPulse.conditionalDelta}</em>
+            ) : null}
+          </div>
+          <strong
+            key={`cond-${ballotTallies.conditional}`}
+            className={`tabular-nums ${counterPulse?.conditionalDelta ? 'cab-counter-num-pop' : ''}`}
+          >
+            {ballotTallies.conditional}
+          </strong>
+          <small>Approved w/ stipulations</small>
+        </div>
+
+        <div
+          className={`cab-counter-card defer ${counterPulse?.deferDelta ? 'pulse-defer' : ''}`}
+        >
+          <div className="cab-counter-top">
+            <span>DEFERRED</span>
+            {counterPulse?.deferDelta ? (
+              <em className="cab-counter-delta defer">+{counterPulse.deferDelta}</em>
+            ) : null}
+          </div>
+          <strong
+            key={`defer-${ballotTallies.defer}`}
+            className={`tabular-nums ${counterPulse?.deferDelta ? 'cab-counter-num-pop' : ''}`}
+          >
+            {ballotTallies.defer}
+          </strong>
+          <small>Pending extra evidence</small>
+        </div>
+
+        <div
+          className={`cab-counter-card reject ${counterPulse?.rejectDelta ? 'pulse-reject' : ''}`}
+        >
+          <div className="cab-counter-top">
+            <span>REJECT BALLOTS</span>
+            {counterPulse?.rejectDelta ? (
+              <em className="cab-counter-delta reject">+{counterPulse.rejectDelta}</em>
+            ) : null}
+          </div>
+          <strong
+            key={`reject-${ballotTallies.reject}`}
+            className={`tabular-nums ${counterPulse?.rejectDelta ? 'cab-counter-num-pop' : ''}`}
+          >
+            {ballotTallies.reject}
+          </strong>
+          <small>Blocked by CAB / InfoSec</small>
+        </div>
+
+        <div className="cab-counter-card quorum">
+          <div className="cab-counter-top">
+            <span>ACTIVE RFC QUORUM</span>
+            <small className="tabular-nums">{quorumPct}%</small>
+          </div>
+          <strong
+            key={`quorum-${activeRfc?.id || 'none'}-${activeCabVotes}`}
+            className={`tabular-nums ${
+              counterPulse?.approveDelta || counterPulse?.conditionalDelta ? 'cab-counter-num-pop' : ''
+            }`}
+          >
+            {activeCabVotes}/{requiredQuorum}
+          </strong>
+          <div className="cab-quorum-track">
+            <span style={{ width: `${quorumPct}%` }} />
+          </div>
+        </div>
+      </div>
+
+      {csvExportSeal && (
+        <div className="cab-crypto-seal-banner cab-notice-fade-in">
+          <div>
+            <b>
+              <ShieldCheck size={14} /> Cryptographic CSV Audit Trail Exported ({csvExportSeal.recordCount} chained ballots)
+            </b>
+            <small className="tabular-nums">
+              File: {csvExportSeal.filename} · Root SHA-256: <code>{csvExportSeal.rootHash}</code>
+            </small>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Dismiss CSV seal notice"
+            onClick={() => setCsvExportSeal(null)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {ballotTransition && (
+        <div
+          key={`${ballotTransition.changeKey}-${ballotTransition.timestamp}`}
+          className={`cab-ballot-transition-card ${
+            ballotTransition.decision === 'REJECT'
+              ? 'reject'
+              : ballotTransition.decision === 'DEFER'
+              ? 'defer'
+              : 'approve'
+          }`}
+        >
+          <div className="cab-ballot-transition-icon">
+            {ballotTransition.decision === 'REJECT' ? (
+              <XCircle size={18} />
+            ) : ballotTransition.decision === 'DEFER' ? (
+              <AlertTriangle size={18} />
+            ) : (
+              <CheckCircle2 size={18} />
+            )}
+          </div>
+          <div className="cab-ballot-transition-body">
+            <div className="cab-ballot-transition-top">
+              <strong>
+                {formatStatus(ballotTransition.decision).toUpperCase()} BALLOT COMMITTED · {ballotTransition.changeKey} ({ballotTransition.stage})
+              </strong>
+              <span className="tabular-nums">{new Date(ballotTransition.timestamp).toLocaleTimeString()}</span>
+            </div>
+            <p>{ballotTransition.detail}</p>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Dismiss ballot transition feedback"
+            onClick={() => setBallotTransition(null)}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {voteNotice && !ballotTransition && (
         <div
           className="notice cab-notice-fade-in"
           style={{ borderColor: 'rgba(16, 185, 129, 0.45)', color: '#6ee7b7', marginBottom: 10 }}
@@ -871,7 +1593,7 @@ export function CabEcabVotingSignoffPanel({
           </div>
         </div>
 
-        <div className="cab-voting-console">
+        <div className={`cab-voting-console ${submittingBallot ? 'is-casting' : ''}`}>
           {activeRfc ? (
             <>
               <div className="cab-console-header">
@@ -949,43 +1671,49 @@ export function CabEcabVotingSignoffPanel({
               </div>
 
               <div className="cab-vote-action-bar">
-                {activeRfc.status !== 'PENDING_APPROVAL' && (
-                  <span className="cat-meta-text">
-                    Current RFC status is <b>{formatStatus(activeRfc.status)}</b>. Voting applies when status is Pending Approval.
+                {submittingBallot ? (
+                  <span className="cab-casting-pill">
+                    <RefreshCw size={13} className="cab-spin" /> Sealing {formatStatus(submittingBallot)} ballot &amp; UTC timestamp...
                   </span>
+                ) : (
+                  activeRfc.status !== 'PENDING_APPROVAL' && (
+                    <span className="cat-meta-text">
+                      Current RFC status is <b>{formatStatus(activeRfc.status)}</b>. Voting applies when status is Pending Approval.
+                    </span>
+                  )
                 )}
                 <div className="row-actions" style={{ flexWrap: 'wrap', marginLeft: 'auto' }}>
                   <button
                     type="button"
-                    className="btn-primary"
-                    disabled={busy || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
+                    className={`btn-primary ${submittingBallot === 'APPROVE' ? 'cab-btn-casting' : ''}`}
+                    disabled={busy || Boolean(submittingBallot) || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
                     onClick={() => castVote('APPROVE')}
                   >
-                    <CheckCircle2 size={14} /> Approve
+                    <CheckCircle2 size={14} /> {submittingBallot === 'APPROVE' ? 'Approving...' : 'Approve'}
                   </button>
                   <button
                     type="button"
-                    className="btn-inline primary"
-                    disabled={busy || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
+                    className={`btn-inline primary ${submittingBallot === 'APPROVE_CONDITIONAL' ? 'cab-btn-casting' : ''}`}
+                    disabled={busy || Boolean(submittingBallot) || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
                     onClick={() => castVote('APPROVE_CONDITIONAL')}
                   >
-                    Approve w/ Conditions
+                    {submittingBallot === 'APPROVE_CONDITIONAL' ? 'Recording...' : 'Approve w/ Conditions'}
                   </button>
                   <button
                     type="button"
-                    className="btn-inline"
-                    disabled={busy || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
+                    className={`btn-inline ${submittingBallot === 'DEFER' ? 'cab-btn-casting' : ''}`}
+                    disabled={busy || Boolean(submittingBallot) || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
                     onClick={() => castVote('DEFER')}
                   >
-                    Defer
+                    {submittingBallot === 'DEFER' ? 'Deferring...' : 'Defer'}
                   </button>
                   <button
                     type="button"
-                    className="btn-inline danger"
-                    disabled={busy || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
+                    className={`btn-inline danger ${submittingBallot === 'REJECT' ? 'cab-btn-casting' : ''}`}
+                    disabled={busy || Boolean(submittingBallot) || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
                     onClick={() => castVote('REJECT')}
                   >
-                    Reject
+                    <XCircle size={14} /> {submittingBallot === 'REJECT' ? 'Rejecting...' : 'Reject'}
                   </button>
                 </div>
               </div>
@@ -996,15 +1724,51 @@ export function CabEcabVotingSignoffPanel({
         </div>
       </div>
 
+      <CabRiskScoreTrendChart changes={filteredRfcs} />
+
       <div className="cab-ledger-section">
         <div className="cab-voting-subhead" style={{ marginBottom: 8 }}>
           <span>
             <LockKeyhole size={13} /> Immutable CAB &amp; ECAB Sign-Off Timestamp Ledger
           </span>
-          <small className="tabular-nums">
-            {immutableLedger.length} immutable sign-off records
-            {riskFilter !== 'ALL' ? ` · ${riskFilter} TIER` : ''}
-          </small>
+          <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+            <small className="tabular-nums">
+              {ledgerSearch.trim()
+                ? `Showing ${filteredLedger.length} of ${immutableLedger.length} sign-off records`
+                : `${immutableLedger.length} immutable sign-off records`}
+              {riskFilter !== 'ALL' ? ` · ${riskFilter} TIER` : ''}
+            </small>
+            <button
+              type="button"
+              className="btn-inline"
+              disabled={exportingCsv || immutableLedger.length === 0}
+              onClick={handleExportCryptographicCsv}
+            >
+              <Download size={12} /> {exportingCsv ? 'Signing...' : 'Cryptographic CSV'}
+            </button>
+          </div>
+        </div>
+        <div className="cab-ledger-toolbar">
+          <div className="search-box cab-ledger-search-box">
+            <Search size={15} />
+            <input
+              type="text"
+              value={ledgerSearch}
+              onChange={(e) => setLedgerSearch(e.target.value)}
+              placeholder="Filter approver ID, role, RFC key, stage, decision, or rationale in real-time..."
+              aria-label="Filter approver IDs and decision logs"
+            />
+            {ledgerSearch && (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Clear approver and decision search"
+                onClick={() => setLedgerSearch('')}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
         </div>
         <div className="table-wrap">
           <table>
@@ -1021,8 +1785,8 @@ export function CabEcabVotingSignoffPanel({
               </tr>
             </thead>
             <tbody>
-              {immutableLedger.length ? (
-                immutableLedger.slice(0, 12).map((entry) => {
+              {filteredLedger.length ? (
+                filteredLedger.slice(0, 12).map((entry) => {
                   const isNewlyRecorded = recentDecisionIds.includes(entry.id);
                   return (
                     <tr
@@ -3078,7 +3842,7 @@ export function VulnerabilityView({
               </h3>
               <p>Base CVSS v3.1 score comparison for active vulnerability findings</p>
             </div>
-            <button className="text-btn" onClick={() => onNavigate('RISK_DASH')}>
+            <button className="text-btn" onClick={() => onNavigate('RISK')}>
               Risk Heatmap <ArrowRight size={14} />
             </button>
           </div>
@@ -6250,8 +7014,6 @@ export function EnterpriseSuiteView({
 }) {
   return (
     <div className="cat-stack">
-      <VendorRiskScoringCalculator />
-
       <div className="admin-grid second-row" style={{ marginBottom: 18 }}>
         <section className="panel">
           <div className="panel-head">
