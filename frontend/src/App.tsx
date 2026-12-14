@@ -5,7 +5,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bell,
-  BookOpen,
   Boxes,
   BriefcaseBusiness,
   Bug,
@@ -16,11 +15,8 @@ import {
   CircleAlert,
   ClipboardCheck,
   Clock3,
-  CloudCog,
-  Code2,
   Cpu,
   Database,
-  DatabaseBackup,
   FileCheck2,
   FileText,
   FileWarning,
@@ -30,7 +26,6 @@ import {
   GitPullRequest,
   Globe,
   HardDrive,
-  HeartPulse,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -89,8 +84,6 @@ import {
   getEnterpriseOverview,
   remediateVulnerability,
   runAutomationRule,
-  toggleAutomationRule,
-  toggleReadinessGate,
   updateAuditFinding,
   WorkflowEntityDomain,
 } from './enterpriseApi';
@@ -110,8 +103,6 @@ import {
 } from './components/DomainItsmGrcViews';
 import { DomainCyberInfraVulnIamView } from './components/DomainCyberInfraVulnIamViews';
 import { DomainResilienceDevVendorAutoKnowView } from './components/DomainResilienceDevVendorAutoKnowViews';
-import { RoadmapPhasesView } from './RoadmapPhasesView';
-import { OnPremDeploymentView } from './OnPremDeploymentView';
 import {
   ChangeWorkspaceView,
   CmdbDependencyView,
@@ -119,7 +110,6 @@ import {
   EnterpriseSuiteView,
   EvidenceVaultView,
   IdentitySodView,
-  IntegrationsAutomationView,
   MyApprovalsView,
   ProblemRcaView,
   SlaEscalationView,
@@ -180,74 +170,6 @@ const dashboardCategories: {
 ];
 
 const DASH_KEYS = new Set<string>(['HOME', 'EXECUTIVE', 'SOC', 'CHANGE_DASH', 'RISK_DASH']);
-
-const demo: WorkRecord[] = [
-  {
-    id: 1,
-    recordKey: 'CHG-2026-00124',
-    type: 'CHANGE',
-    title: 'CBS Oracle database quarterly patch',
-    status: 'PENDING_APPROVAL',
-    priority: 'HIGH',
-    service: 'Core Banking',
-    affectedAsset: 'CBS-DB-PROD-01',
-    owner: 'Database Operations',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 2,
-    recordKey: 'INC-2026-00087',
-    type: 'INCIDENT',
-    title: 'Digital banking API latency spike',
-    status: 'IN_PROGRESS',
-    priority: 'CRITICAL',
-    service: 'Digital Banking',
-    affectedAsset: 'API-GW-PROD',
-    owner: 'Digital Operations',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 3,
-    recordKey: 'RSK-2026-00042',
-    type: 'RISK',
-    title: 'Legacy TLS protocol on partner endpoint',
-    status: 'OPEN',
-    priority: 'HIGH',
-    service: 'Third-party Integration',
-    affectedAsset: 'PARTNER-API-01',
-    owner: 'IS Security',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 4,
-    recordKey: 'PAT-2026-00019',
-    type: 'PATCH',
-    title: 'Linux kernel security update',
-    status: 'IN_PROGRESS',
-    priority: 'MEDIUM',
-    service: 'Infrastructure',
-    affectedAsset: 'APP-LNX-02',
-    owner: 'Server Operations',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 5,
-    recordKey: 'SEC-2026-00106',
-    type: 'TICKET',
-    title: 'Review firewall rule for payment partner',
-    status: 'NEW',
-    priority: 'MEDIUM',
-    service: 'Payment Gateway',
-    affectedAsset: 'FGT-DMZ-01',
-    owner: 'Network Security',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
 
 function getDefaultViewForRole(role: string): string {
   if (role === 'IS Security Officer' || role === 'Incident Responder') return 'SOC';
@@ -346,60 +268,20 @@ const nav = [
     ],
   },
   {
-    label: '08. Business Resilience',
-    items: [
-      { label: 'Business continuity', icon: HeartPulse, key: 'BCP_MGMT' },
-      { label: 'Disaster recovery', icon: Activity, key: 'DR_MGMT' },
-      { label: 'Business impact (BIA)', icon: ShieldCheck, key: 'BIA_MGMT' },
-      { label: 'Backup management', icon: DatabaseBackup, key: 'BACKUP_MGMT' },
-      { label: 'Resilience testing', icon: CheckCircle, key: 'RESILIENCE_TESTING' },
-      { label: 'Service availability', icon: Globe, key: 'SERVICE_AVAILABILITY' },
-    ],
-  },
-  {
-    label: '09. DevSecOps & Applications',
-    items: [
-      { label: 'Application security', icon: Code2, key: 'APP_SECURITY' },
-      { label: 'Secure SDLC gates', icon: GitBranch, key: 'SECURE_SDLC' },
-      { label: 'Code & container sec', icon: Bug, key: 'CODE_SECURITY' },
-      { label: 'API security', icon: Globe, key: 'API_SECURITY' },
-      { label: 'Release governance', icon: Rocket, key: 'RELEASE_GOVERNANCE' },
-      { label: 'Config baselines', icon: HardDrive, key: 'CONFIG_BASELINES' },
-    ],
-  },
-  {
-    label: '10. Vendor & Third Parties',
+    label: '08. Vendor & Third Parties',
     items: [
       { label: 'Vendor register', icon: BriefcaseBusiness, key: 'VENDOR_REGISTER' },
       { label: 'Due diligence', icon: ClipboardCheck, key: 'VENDOR_DUE_DILIGENCE' },
       { label: 'Third-party risk', icon: ShieldAlert, key: 'THIRD_PARTY_RISK' },
-      { label: 'Contract management', icon: FileText, key: 'CONTRACT_MGMT' },
-      { label: 'Vendor SLA', icon: Clock3, key: 'VENDOR_SLA' },
       { label: 'External connectivity', icon: Network, key: 'EXTERNAL_CONNECTIVITY' },
     ],
   },
   {
-    label: '11. Automation & Integration',
+    label: '09. Platform Administration',
     items: [
-      { label: 'Workflow designer', icon: Workflow, key: 'WORKFLOW_DESIGNER' },
-      { label: 'Integration hub', icon: CloudCog, key: 'INTEGRATIONS' },
-      { label: 'API management', icon: Globe, key: 'API_MANAGEMENT' },
-      { label: 'Notification center', icon: Bell, key: 'NOTIFICATION_CENTER' },
-      { label: 'SOAR playbooks', icon: Terminal, key: 'SOAR_PLAYBOOKS' },
-      { label: 'Scheduled jobs', icon: Clock3, key: 'SCHEDULED_JOBS' },
-    ],
-  },
-  {
-    label: '12. Knowledge & Administration',
-    items: [
-      { label: 'Knowledge base', icon: BookOpen, key: 'KNOWLEDGE_BASE' },
-      { label: 'SOP repository', icon: FileText, key: 'SOP_REPOSITORY' },
       { label: 'Reports & analytics', icon: FileCheck2, key: 'REPORTS_ANALYTICS' },
       { label: 'User management', icon: Users, key: 'USER_MGMT' },
       { label: 'System configuration', icon: Settings, key: 'SYSTEM_CONFIG' },
-      { label: 'Immutable audit trail', icon: LockKeyhole, key: 'AUDIT_TRAIL' },
-      { label: 'On-prem & live ops', icon: Server, key: 'DEPLOYMENT' },
-      { label: '20-Phase roadmap', icon: Layers, key: 'ROADMAP' },
       { label: 'Enterprise suite', icon: Boxes, key: 'ENTERPRISE_SUITE' },
     ],
   },
@@ -407,7 +289,7 @@ const nav = [
 
 const userNav = [
   {
-    label: 'My workspace',
+    label: '01. My Workspace',
     items: [
       { label: 'Overview', icon: LayoutDashboard, key: 'HOME' },
       { label: 'My approvals', icon: ClipboardCheck, key: 'APPROVALS' },
@@ -415,7 +297,7 @@ const userNav = [
     ],
   },
   {
-    label: 'My services',
+    label: '02. My Services',
     items: [
       { label: 'Change requests', icon: GitPullRequest, key: 'CHANGE' },
       { label: 'Security tickets', icon: Ticket, key: 'TICKET' },
@@ -435,12 +317,12 @@ export default function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [active, setActive] = useState('HOME');
   const [viewRole, setViewRole] = useState<'ADMIN' | 'USER'>('ADMIN');
-  const [records, setRecords] = useState<WorkRecord[]>(demo);
+  const [records, setRecords] = useState<WorkRecord[]>([]);
   const [dashData, setDashData] = useState<DashboardCategoriesData | null>(null);
   const [enterpriseData, setEnterpriseData] = useState<EnterpriseOverviewData | null>(null);
   const [platformData, setPlatformData] = useState<PlatformStateData | null>(null);
   const [navSearch, setNavSearch] = useState('');
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [openGroupLabel, setOpenGroupLabel] = useState<string>('01. Executive Intelligence');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -456,6 +338,12 @@ export default function App() {
   const currentCategory = dashboardCategories.find((c) => c.key === active);
   const isDashboardView = viewRole === 'ADMIN' ? DASH_KEYS.has(active) : active === 'HOME';
   const activeTaskSchema = useMemo(() => getServiceTaskSchema(active), [active]);
+
+  useEffect(() => {
+    const activeGroups = viewRole === 'ADMIN' ? nav : userNav;
+    const matched = activeGroups.find((g) => g.items.some((i) => i.key === active));
+    if (matched) setOpenGroupLabel(matched.label);
+  }, [active, viewRole]);
 
   const filtered = useMemo(
     () =>
@@ -677,7 +565,6 @@ export default function App() {
     currentCategory?.label ||
     matchedNavItem?.label ||
     ({
-      ROADMAP: '20-Phase implementation roadmap',
       ENTERPRISE_SUITE: 'Additional enterprise modules',
       IDENTITY: 'Identity, RBAC & SoD',
       APPROVALS: 'My approvals & workflow engine',
@@ -689,8 +576,6 @@ export default function App() {
       COMPLIANCE: 'Compliance & audit',
       AUDIT: 'Audit findings & remediation',
       EVIDENCE_VAULT: 'Protected Evidence Vault',
-      INTEGRATIONS: 'Integrations & automation',
-      DEPLOYMENT: 'On-premises deployment & live operations',
     } as Record<string, string>)[active] ||
     'Command center';
 
@@ -703,10 +588,8 @@ export default function App() {
 
   const headingSubtitle = currentCategory
     ? currentCategory.desc
-    : active === 'ROADMAP'
-    ? 'Full 20-phase banking enterprise implementation plan, delivery workstreams and production readiness gates.'
     : active === 'ENTERPRISE_SUITE'
-    ? 'PKI & certificates, security exceptions, vendor risk, BCP/DR and all 14 extended banking capabilities.'
+    ? 'PKI & certificates, security exceptions, vendor risk and extended banking governance capabilities.'
     : active === 'HOME'
     ? viewRole === 'ADMIN'
       ? 'Enterprise-wide visibility, specialized role dashboards and operational decision support.'
@@ -792,7 +675,7 @@ export default function App() {
             <input
               value={navSearch}
               onChange={(e) => setNavSearch(e.target.value)}
-              placeholder="Filter 12 domains & modules..."
+              placeholder="Filter 09 domains & modules..."
               aria-label="Filter navigation modules"
             />
           </div>
@@ -809,43 +692,45 @@ export default function App() {
               : group.items;
             if (q && visibleItems.length === 0) return null;
             const hasActive = group.items.some((i) => i.key === active);
-            const isCollapsed = !q && collapsedGroups[group.label] && !hasActive;
+            const isExpanded = Boolean(q) || openGroupLabel === group.label;
             return (
               <section className="nav-group" key={group.label}>
                 <button
                   type="button"
-                  className={`nav-group-btn ${hasActive ? 'active-group' : ''}`}
+                  aria-expanded={isExpanded}
+                  className={`nav-group-btn ${hasActive ? 'active-group' : ''} ${isExpanded ? 'expanded' : ''}`}
                   onClick={() =>
-                    setCollapsedGroups((prev) => ({
-                      ...prev,
-                      [group.label]: !prev[group.label],
-                    }))
+                    setOpenGroupLabel((prev) => (prev === group.label ? '' : group.label))
                   }
                 >
                   <span>{group.label}</span>
                   <ChevronDown
                     size={13}
                     style={{
-                      transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
-                      transition: 'transform 0.15s',
+                      transform: isExpanded ? 'rotate(0deg)' : 'rotate(-90deg)',
+                      transition: 'transform 0.16s ease',
                     }}
                   />
                 </button>
-                {!isCollapsed &&
-                  visibleItems.map((item) => (
-                    <button
-                      key={item.key}
-                      className={`nav-item ${active === item.key ? 'active' : ''}`}
-                      onClick={() => {
-                        setActive(item.key);
-                        setMobile(false);
-                      }}
-                    >
-                      <item.icon size={17} />
-                      <span>{item.label}</span>
-                      {item.key === 'APPROVALS' && <em>{pendingApprovalsBadge}</em>}
-                    </button>
-                  ))}
+                {isExpanded && (
+                  <div className="nav-group-items">
+                    {visibleItems.map((item) => (
+                      <button
+                        key={item.key}
+                        className={`nav-item ${active === item.key ? 'active' : ''}`}
+                        onClick={() => {
+                          setActive(item.key);
+                          setOpenGroupLabel(group.label);
+                          setMobile(false);
+                        }}
+                      >
+                        <item.icon size={17} />
+                        <span>{item.label}</span>
+                        {item.key === 'APPROVALS' && <em>{pendingApprovalsBadge}</em>}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </section>
             );
           })}
@@ -1078,19 +963,6 @@ export default function App() {
                 roleLabel={activePersona}
               />
             )
-          ) : active === 'ROADMAP' && enterpriseData ? (
-            <RoadmapPhasesView
-              data={enterpriseData}
-              onNavigate={setActive}
-              onToggleReadiness={(id) =>
-                handleEnterpriseAction(
-                  id,
-                  () => toggleReadinessGate(id),
-                  'Unable to update production readiness gate.'
-                )
-              }
-              busyId={busyId}
-            />
           ) : active === 'ENTERPRISE_SUITE' && enterpriseData ? (
             <EnterpriseSuiteView
               data={enterpriseData}
@@ -1133,6 +1005,7 @@ export default function App() {
             <ChangeWorkspaceView
               data={enterpriseData}
               mode={active === 'CALENDAR' ? 'CALENDAR' : 'CHANGE'}
+              authUser={authUser}
               onReload={loadWorkspaceData}
               onAdvanceWorkflow={handleAdvanceWorkflow}
               onNavigate={setActive}
@@ -1186,25 +1059,6 @@ export default function App() {
             />
           ) : active === 'EVIDENCE_VAULT' ? (
             <EvidenceVaultView authUser={authUser} />
-          ) : active === 'INTEGRATIONS' && enterpriseData ? (
-            <IntegrationsAutomationView
-              data={enterpriseData}
-              onToggleAutomation={(id) =>
-                handleEnterpriseAction(
-                  id,
-                  () => toggleAutomationRule(id),
-                  'Unable to toggle automation rule.'
-                )
-              }
-              onRunAutomation={(id) =>
-                handleEnterpriseAction(
-                  id,
-                  () => runAutomationRule(id),
-                  'Unable to test automation rule.'
-                )
-              }
-              busyId={busyId}
-            />
           ) : active === 'SECURITY_OPS' && dashData ? (
             <SocDashboard
               data={dashData.soc}
@@ -1264,8 +1118,6 @@ export default function App() {
               onNavigate={setActive}
               busyId={busyId}
             />
-          ) : active === 'DEPLOYMENT' ? (
-            <OnPremDeploymentView onDataRestored={loadWorkspaceData} />
           ) : (active === 'CIO_DASH' || active === 'CISO_DASH') && platformData ? (
             <ExecutiveIntelligenceSubViews
               mode={active as 'CIO_DASH' | 'CISO_DASH'}
@@ -1349,35 +1201,13 @@ export default function App() {
               onNavigate={setActive}
             />
           ) : [
-              'BCP_MGMT',
-              'DR_MGMT',
-              'BIA_MGMT',
-              'BACKUP_MGMT',
-              'RESILIENCE_TESTING',
-              'SERVICE_AVAILABILITY',
-              'APP_SECURITY',
-              'SECURE_SDLC',
-              'CODE_SECURITY',
-              'API_SECURITY',
-              'RELEASE_GOVERNANCE',
-              'CONFIG_BASELINES',
               'VENDOR_REGISTER',
               'VENDOR_DUE_DILIGENCE',
               'THIRD_PARTY_RISK',
-              'CONTRACT_MGMT',
-              'VENDOR_SLA',
               'EXTERNAL_CONNECTIVITY',
-              'WORKFLOW_DESIGNER',
-              'API_MANAGEMENT',
-              'NOTIFICATION_CENTER',
-              'SOAR_PLAYBOOKS',
-              'SCHEDULED_JOBS',
-              'KNOWLEDGE_BASE',
-              'SOP_REPOSITORY',
               'REPORTS_ANALYTICS',
               'USER_MGMT',
               'SYSTEM_CONFIG',
-              'AUDIT_TRAIL',
             ].includes(active) && platformData ? (
             <DomainResilienceDevVendorAutoKnowView
               viewKey={active}
@@ -1694,8 +1524,7 @@ function UserDashboard({ records, setActive, onCreate }: any) {
             onSelect={(r: WorkRecord) => setActive(r.type)}
           />
           <div className="scope-note">
-            Preview data is shown until personal ownership and assignment are connected to your bank
-            identity.
+            Showing requests scoped to your authenticated banking operator identity.
           </div>
         </section>
         <section className="panel user-actions-panel">

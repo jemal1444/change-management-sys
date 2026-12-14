@@ -78,14 +78,14 @@ export function ExecutiveIntelligenceSubViews({
 
   const coreKpiCards = [
     { label: 'Overall IT Risk Exposure', value: `${k.overallRiskExposure}/100`, target: 'RISK_DASH', sub: 'Weighted inherent vs residual' },
-    { label: 'Critical Service Availability', value: `${k.criticalServiceAvailability}%`, target: 'SERVICE_AVAILABILITY', sub: 'Tier-0 CBS, Mobile, SWIFT' },
+    { label: 'Critical Service Availability', value: `${k.criticalServiceAvailability}%`, target: 'INFRA_MONITORING', sub: 'Tier-0 CBS, Mobile, SWIFT' },
     { label: 'Open Critical Vulnerabilities', value: String(k.openCriticalVulns), target: 'VULNERABILITIES', sub: 'CVSS >= 8.5 unclosed' },
     { label: 'Incident MTTR', value: `${k.incidentMttrMinutes}m`, target: 'INCIDENT', sub: 'Mean time to restore' },
     { label: 'Change Failure %', value: `${k.changeFailurePct}%`, target: 'CHANGE_DASH', sub: 'Failed / rolled back vs total' },
     { label: 'SLA Compliance', value: `${k.slaCompliancePct}%`, target: 'SLA', sub: 'Within operational target' },
     { label: 'Patch Compliance', value: `${k.patchCompliancePct}%`, target: 'PATCH', sub: 'Server, DB & Edge rings' },
     { label: 'Audit Findings Closure', value: `${k.auditClosurePct}%`, target: 'AUDIT', sub: 'Verified CAPA closure' },
-    { label: 'DR Readiness', value: `${k.drReadinessPct}%`, target: 'DR_MGMT', sub: 'Verified RTO / RPO drills' },
+    { label: 'DR Readiness', value: `${k.drReadinessPct}%`, target: 'CMDB_GRAPH', sub: 'Verified RTO / RPO dependencies' },
     { label: 'Control Effectiveness', value: `${k.controlEffectivenessPct}%`, target: 'CONTROL_LIBRARY', sub: 'Automated & RCSA testing' },
   ];
 

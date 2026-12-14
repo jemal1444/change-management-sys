@@ -13,7 +13,6 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
-  CloudCog,
   Copy,
   Database,
   Download,
@@ -64,6 +63,7 @@ import {
 } from 'recharts';
 import {
   assessChange,
+  ChangeRiskMatrixFactors,
   closeChange,
   createChange,
   decideChange,
@@ -79,13 +79,16 @@ import {
   verifyChangeImplementation,
 } from './changeApi';
 import {
+  BANKING_RISK_MATRIX_ROWS,
   BankingRfcFormModal,
   CabMeetingAgendaPanel,
   ChangeImpactDiagramAndVerifyPanel,
   ChangePirFormPanel,
+  computeClientRiskMatrix,
   GoNoGoReadinessPanel,
 } from './components/ChangeCabBlueprint';
 import { MasterChangeCalendar } from './components/MasterChangeCalendar';
+import { CabChangeItem } from './api';
 import {
   ChangeAuditEvent,
   CmdbAsset,
@@ -95,14 +98,12 @@ import {
   EvidenceVerifyResult,
   getChangeHistory,
   listEvidence,
-  testIntegrationConnector,
   uploadEvidence,
   verifyEvidenceIntegrity,
   WorkflowEntityDomain,
 } from './enterpriseApi';
 import { AuthUser, READ_ONLY_ROLES } from './auth';
 import {
-  ConnectorDeliveryWorkersPanel,
   EvidenceVaultPanel,
   ImmutableAuditPanel,
   MfaAndRbacManagementPanel,
@@ -288,9 +289,815 @@ export function MyApprovalsView({
   );
 }
 
+export function DynamicRiskMatrixValidationCard({
+  changes = [],
+  selectedChangeId,
+  onSelectChange,
+  onApplyRiskMatrix,
+  busy = false,
+}: {
+  changes?: CabChangeItem[];
+  selectedChangeId?: string | null;
+  onSelectChange?: (id: string) => void;
+  onApplyRiskMatrix?: (
+    id: string,
+    payload: {
+      riskScore: number;
+      riskMatrix: ChangeRiskMatrixFactors;
+      securityImpact: string;
+      businessImpact: string;
+      drStandbyConfirmed: boolean;
+    }
+  ) => Promise<void> | void;
+  busy?: boolean;
+}) {
+  const [targetId, setTargetId] = useState<string>(
+    selectedChangeId ||
+      changes.find((c) => ['ASSESSMENT', 'DRAFT', 'SUBMITTED', 'PENDING_APPROVAL'].includes(c.status))?.id ||
+      changes[0]?.id ||
+      ''
+  );
+  const [changeType, setChangeType] = useState<string>('CORE_BANKING');
+  const [factors, setFactors] = useState<ChangeRiskMatrixFactors>({
+    systemTier: 4,
+    serviceOutage: 2,
+    rollbackComplexity: 3,
+    securityDataScope: 3,
+  });
+  const [drStandbyConfirmed, setDrStandbyConfirmed] = useState(true);
+  const [uatCleared, setUatCleared] = useState(true);
+  const [statusNotice, setStatusNotice] = useState('');
+
+  useEffect(() => {
+    if (selectedChangeId) setTargetId(selectedChangeId);
+  }, [selectedChangeId]);
+
+  const targetRfc = useMemo(
+    () => changes.find((c) => c.id === targetId) || null,
+    [changes, targetId]
+  );
+
+  useEffect(() => {
+    if (!targetRfc) return;
+    setChangeType(targetRfc.changeType || 'NORMAL');
+    if (targetRfc.riskMatrix?.factors) {
+      setFactors({ ...targetRfc.riskMatrix.factors });
+    }
+    setDrStandbyConfirmed(Boolean(targetRfc.drStandbyConfirmed));
+    setUatCleared(Boolean(targetRfc.uatSignoffRef || targetRfc.securityClearanceId));
+  }, [targetRfc?.id]);
+
+  const matrix = useMemo(
+    () => computeClientRiskMatrix(factors, changeType),
+    [factors, changeType]
+  );
+
+  const validationGates = useMemo(() => {
+    const checks: { ok: boolean; label: string }[] = [
+      {
+        ok: !(changeType === 'STANDARD' && matrix.score > 6),
+        label:
+          changeType === 'STANDARD' && matrix.score > 6
+            ? 'Score > 6 disqualifies Standard pre-approval; auto-escalated to CAB'
+            : 'Change classification aligns with calculated risk band',
+      },
+      {
+        ok: !matrix.requiresDrStandby || drStandbyConfirmed,
+        label: matrix.requiresDrStandby
+          ? drStandbyConfirmed
+            ? 'Critical Risk (14–16 pts): Mandatory DR standby confirmation verified'
+            : 'Critical Risk (14–16 pts): Mandatory DR standby confirmation required'
+          : 'DR standby optional for current risk score (< 14 pts)',
+      },
+      {
+        ok: matrix.score < 7 || uatCleared,
+        label:
+          matrix.score >= 7
+            ? uatCleared
+              ? 'UAT & InfoSec clearance verified for Medium/High/Critical tier'
+              : 'UAT QA & InfoSec sign-off required before CAB queue'
+            : 'Pre-approved/Low tier testing verified',
+      },
+    ];
+    return checks;
+  }, [changeType, matrix.score, matrix.requiresDrStandby, drStandbyConfirmed, uatCleared]);
+
+  const allGatesPassed = validationGates.every((g) => g.ok);
+
+  const handleApply = async () => {
+    if (!targetRfc || !onApplyRiskMatrix) return;
+    setStatusNotice('');
+    await onApplyRiskMatrix(targetRfc.id, {
+      riskScore: matrix.score,
+      riskMatrix: factors,
+      securityImpact: `Validated ${matrix.level} (${matrix.score}/16) — Scope factor ${factors.securityDataScope}/4.`,
+      businessImpact: `System Tier ${factors.systemTier}/4 · Outage factor ${factors.serviceOutage}/4 · ${matrix.routingTier}.`,
+      drStandbyConfirmed,
+    });
+    setStatusNotice(`Applied validated ${matrix.score}/16 (${matrix.level}) Risk Matrix to ${targetRfc.changeKey}.`);
+  };
+
+  return (
+    <section className="panel risk-matrix-card" aria-label="Dynamic Risk Matrix Validation">
+      <div className="panel-head">
+        <div>
+          <h3>
+            <Calculator size={16} /> Dynamic Change Risk Matrix Validation Card
+          </h3>
+          <p>
+            Calculate banking CAB risk scores (4–16 pts) across system tier, outage duration, rollback complexity, and security scope.
+          </p>
+        </div>
+        <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+          <RiskLevelBadge
+            level={matrix.level}
+            label={`${matrix.score}/16 · ${matrix.level} RISK`}
+          />
+          <button
+            type="button"
+            className="btn-inline"
+            onClick={() => {
+              setFactors({ systemTier: 2, serviceOutage: 2, rollbackComplexity: 2, securityDataScope: 2 });
+              setChangeType('NORMAL');
+              setStatusNotice('');
+            }}
+          >
+            <RotateCcw size={12} /> Reset
+          </button>
+        </div>
+      </div>
+
+      {statusNotice && (
+        <div className="notice" style={{ borderColor: 'rgba(16, 185, 129, 0.4)', color: '#6ee7b7', marginBottom: 10 }}>
+          <CheckCircle2 size={14} /> {statusNotice}
+        </div>
+      )}
+
+      <div className="risk-matrix-toolbar">
+        {changes.length > 0 && (
+          <label>
+            Target RFC Record
+            <select
+              value={targetId}
+              onChange={(e) => {
+                setTargetId(e.target.value);
+                onSelectChange?.(e.target.value);
+                setStatusNotice('');
+              }}
+            >
+              {changes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.changeKey} · {c.title.slice(0, 46)} ({formatStatus(c.status)})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
+          Change Classification
+          <select value={changeType} onChange={(e) => setChangeType(e.target.value)}>
+            <option value="STANDARD">Standard (Pre-approved)</option>
+            <option value="NORMAL">Normal (CAB)</option>
+            <option value="EXPEDITED">Expedited</option>
+            <option value="CORE_BANKING">Core Banking (CBS)</option>
+            <option value="DATABASE">Oracle / Database</option>
+            <option value="SECURITY">Security / Firewall</option>
+            <option value="EMERGENCY">Emergency (ECAB)</option>
+          </select>
+        </label>
+        <div className="risk-matrix-toggles">
+          <label className="check-pill">
+            <input
+              type="checkbox"
+              checked={drStandbyConfirmed}
+              onChange={(e) => setDrStandbyConfirmed(e.target.checked)}
+            />
+            <span>DR Standby Confirmed</span>
+          </label>
+          <label className="check-pill">
+            <input
+              type="checkbox"
+              checked={uatCleared}
+              onChange={(e) => setUatCleared(e.target.checked)}
+            />
+            <span>UAT &amp; InfoSec Cleared</span>
+          </label>
+        </div>
+      </div>
+
+      <div className="risk-matrix-grid">
+        {BANKING_RISK_MATRIX_ROWS.map((row) => {
+          const val = factors[row.key];
+          return (
+            <div className="risk-factor-card" key={row.key}>
+              <div className="risk-factor-head">
+                <b>{row.key === 'serviceOutage' ? 'Outage Duration' : row.label}</b>
+                <span className="record-key tabular-nums">{val} / 4 pts</span>
+              </div>
+              <div className="risk-factor-options">
+                {row.options.map((opt) => (
+                  <button
+                    key={opt.pts}
+                    type="button"
+                    className={`risk-opt-btn ${val === opt.pts ? `selected tier-${opt.pts}` : ''}`}
+                    onClick={() => setFactors((prev) => ({ ...prev, [row.key]: opt.pts }))}
+                  >
+                    <strong className="tabular-nums">{opt.title}</strong>
+                    <small>{opt.desc}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="risk-validation-summary">
+        <div className="risk-score-box">
+          <small>CALCULATED SCORE</small>
+          <strong className="tabular-nums">{matrix.score} / 16</strong>
+          <span>{matrix.routingTier}</span>
+        </div>
+        <div className="risk-routing-box">
+          <small>REQUIRED APPROVAL ROUTING &amp; QUORUM ({matrix.cabQuorum} CAB VOTE{matrix.cabQuorum > 1 ? 'S' : ''})</small>
+          <b>{matrix.routingSummary}</b>
+          <div className="risk-approver-list">
+            {matrix.requiredApprovers.map((ap) => (
+              <span key={ap} className="risk-approver-tag">{ap}</span>
+            ))}
+          </div>
+        </div>
+        <div className="risk-gates-box">
+          <small>POLICY VALIDATION STATUS</small>
+          <div className="risk-gate-checks">
+            {validationGates.map((g, i) => (
+              <div key={i} className={`risk-gate-line ${g.ok ? 'pass' : 'fail'}`}>
+                {g.ok ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+                <span>{g.label}</span>
+              </div>
+            ))}
+          </div>
+          {targetRfc && onApplyRiskMatrix && (
+            <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              {targetRfc.status === 'ASSESSMENT' ? (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={busy || !allGatesPassed}
+                  onClick={handleApply}
+                >
+                  Apply Validated Matrix to {targetRfc.changeKey}
+                </button>
+              ) : (
+                <span className="cat-meta-text">
+                  {targetRfc.changeKey} is {formatStatus(targetRfc.status)} (Risk matrix apply active in ASSESSMENT stage)
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function getChangeRiskTier(c: CabChangeItem): 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' {
+  const raw = String(c.riskLevel || c.priority || '').toUpperCase();
+  if (raw === 'CRITICAL' || raw === 'HIGH' || raw === 'MEDIUM' || raw === 'LOW') {
+    return raw;
+  }
+  if (typeof c.riskScore === 'number') {
+    if (c.riskScore >= 14) return 'CRITICAL';
+    if (c.riskScore >= 11) return 'HIGH';
+    if (c.riskScore >= 7) return 'MEDIUM';
+    return 'LOW';
+  }
+  return 'MEDIUM';
+}
+
+export function CabEcabVotingSignoffPanel({
+  changes,
+  authUser,
+  onVoteChange,
+  onSelectChange,
+  busy = false,
+}: {
+  changes: CabChangeItem[];
+  authUser?: AuthUser | null;
+  onVoteChange: (
+    changeId: string,
+    stage: string,
+    decision: 'APPROVE' | 'APPROVE_CONDITIONAL' | 'DEFER' | 'REJECT',
+    comments: string,
+    conditions?: string
+  ) => Promise<void> | void;
+  onSelectChange?: (id: string) => void;
+  busy?: boolean;
+}) {
+  const [bodyFilter, setBodyFilter] = useState<'ALL' | 'CAB' | 'ECAB'>('ALL');
+  const [riskFilter, setRiskFilter] = useState<'ALL' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>('ALL');
+  const [selectedRfcId, setSelectedRfcId] = useState<string>('');
+  const [stageOverride, setStageOverride] = useState<string>('CAB');
+  const [rationale, setRationale] = useState('');
+  const [conditions, setConditions] = useState('');
+  const [voteNotice, setVoteNotice] = useState('');
+  const [voteError, setVoteError] = useState('');
+  const [recentDecisionIds, setRecentDecisionIds] = useState<string[]>([]);
+  const knownDecisionIdsRef = useRef<Set<string> | null>(null);
+
+  const isEcabType = (changeType?: string) =>
+    ['EMERGENCY', 'EXPEDITED'].includes(String(changeType || '').toUpperCase());
+
+  useEffect(() => {
+    const currentIds: string[] = [];
+    for (const c of changes) {
+      for (const ap of c.approvals || []) {
+        currentIds.push(ap.id || `${c.id}-${ap.stage}-${ap.decidedAt}`);
+      }
+    }
+    if (knownDecisionIdsRef.current === null) {
+      knownDecisionIdsRef.current = new Set(currentIds);
+      return;
+    }
+    const newlyAdded = currentIds.filter((id) => !knownDecisionIdsRef.current!.has(id));
+    if (newlyAdded.length === 0) return;
+    newlyAdded.forEach((id) => knownDecisionIdsRef.current!.add(id));
+    setRecentDecisionIds((prev) => Array.from(new Set([...newlyAdded, ...prev])));
+    const timer = window.setTimeout(() => {
+      setRecentDecisionIds((prev) => prev.filter((id) => !newlyAdded.includes(id)));
+    }, 12000);
+    return () => window.clearTimeout(timer);
+  }, [changes]);
+
+  const riskCounts = useMemo(() => {
+    const counts = { ALL: changes.length, CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
+    for (const c of changes) {
+      counts[getChangeRiskTier(c)] += 1;
+    }
+    return counts;
+  }, [changes]);
+
+  const filteredRfcs = useMemo(() => {
+    const sorted = [...changes].sort((a, b) => {
+      const aPending = a.status === 'PENDING_APPROVAL' ? 0 : 1;
+      const bPending = b.status === 'PENDING_APPROVAL' ? 0 : 1;
+      return aPending - bPending;
+    });
+    return sorted.filter((c) => {
+      if (bodyFilter === 'ECAB' && !isEcabType(c.changeType)) return false;
+      if (bodyFilter === 'CAB' && isEcabType(c.changeType)) return false;
+      if (riskFilter !== 'ALL' && getChangeRiskTier(c) !== riskFilter) return false;
+      return true;
+    });
+  }, [changes, bodyFilter, riskFilter]);
+
+  useEffect(() => {
+    if (!filteredRfcs.length) {
+      setSelectedRfcId('');
+      return;
+    }
+    if (!filteredRfcs.some((c) => c.id === selectedRfcId)) {
+      const next = filteredRfcs.find((c) => c.status === 'PENDING_APPROVAL') || filteredRfcs[0];
+      setSelectedRfcId(next.id);
+      setStageOverride(next.nextStage || 'CAB');
+    }
+  }, [filteredRfcs, selectedRfcId]);
+
+  const activeRfc = useMemo(
+    () => filteredRfcs.find((c) => c.id === selectedRfcId) || filteredRfcs[0] || null,
+    [filteredRfcs, selectedRfcId]
+  );
+
+  useEffect(() => {
+    if (activeRfc) {
+      setStageOverride(activeRfc.nextStage || 'CAB');
+    }
+  }, [activeRfc?.id, activeRfc?.nextStage]);
+
+  const immutableLedger = useMemo(() => {
+    const entries: Array<{
+      id: string;
+      changeId: string;
+      changeKey: string;
+      changeTitle: string;
+      riskTier: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+      body: 'CAB' | 'ECAB';
+      stage: string;
+      approver: string;
+      approverRole: string;
+      decision: string;
+      comments: string;
+      conditions?: string;
+      decidedAt: string;
+    }> = [];
+    for (const c of changes) {
+      const body: 'CAB' | 'ECAB' = isEcabType(c.changeType) ? 'ECAB' : 'CAB';
+      const riskTier = getChangeRiskTier(c);
+      if (bodyFilter !== 'ALL' && body !== bodyFilter) continue;
+      if (riskFilter !== 'ALL' && riskTier !== riskFilter) continue;
+      for (const ap of c.approvals || []) {
+        entries.push({
+          id: ap.id || `${c.id}-${ap.stage}-${ap.decidedAt}`,
+          changeId: c.id,
+          changeKey: c.changeKey,
+          changeTitle: c.title,
+          riskTier,
+          body,
+          stage: ap.stage,
+          approver: ap.approver,
+          approverRole: ap.approverRole || 'CAB Member',
+          decision: ap.decision,
+          comments: ap.comments,
+          conditions: ap.conditions,
+          decidedAt: ap.decidedAt,
+        });
+      }
+    }
+    return entries.sort(
+      (a, b) => new Date(b.decidedAt).getTime() - new Date(a.decidedAt).getTime()
+    );
+  }, [changes, bodyFilter, riskFilter]);
+
+  const approverId = authUser?.email || 'cab-officer@bank.local';
+  const approverRole = authUser?.role || 'CAB Member';
+  const sodSelfConflict =
+    Boolean(activeRfc && activeRfc.requester?.toLowerCase() === approverId.toLowerCase());
+
+  const activeCabVotes = (activeRfc?.approvals || []).filter(
+    (a) => a.stage === 'CAB' && ['APPROVE', 'APPROVE_CONDITIONAL'].includes(a.decision)
+  ).length;
+  const requiredQuorum = activeRfc?.riskMatrix?.cabQuorum ?? (
+    ['MAJOR', 'CORE_BANKING', 'SECURITY'].includes(activeRfc?.changeType || '') ||
+    activeRfc?.priority === 'CRITICAL'
+      ? 2
+      : 1
+  );
+
+  const castVote = async (
+    decision: 'APPROVE' | 'APPROVE_CONDITIONAL' | 'DEFER' | 'REJECT'
+  ) => {
+    if (!activeRfc) return;
+    setVoteError('');
+    setVoteNotice('');
+    try {
+      const fallbackNotes: Record<typeof decision, string> = {
+        APPROVE: `Signed off via ${isEcabType(activeRfc.changeType) ? 'ECAB' : 'CAB'} Voting Panel`,
+        APPROVE_CONDITIONAL: 'Conditionally approved pending pre-cutover & DR verification',
+        DEFER: 'Deferred to next CAB review pending additional UAT/rollback evidence',
+        REJECT: 'Rejected during CAB governance sign-off review',
+      };
+      await onVoteChange(
+        activeRfc.id,
+        stageOverride || activeRfc.nextStage || 'CAB',
+        decision,
+        rationale.trim() || fallbackNotes[decision],
+        decision === 'APPROVE_CONDITIONAL' ? conditions.trim() || rationale.trim() : undefined
+      );
+      setVoteNotice(
+        `Recorded ${decision} by ${approverId} on ${activeRfc.changeKey} (${stageOverride}) at ${new Date().toISOString()}`
+      );
+      setRationale('');
+      setConditions('');
+    } catch (err: any) {
+      setVoteError(err?.message || 'Unable to record governance vote.');
+    }
+  };
+
+  return (
+    <section className="panel cab-voting-panel" aria-label="CAB and ECAB Governance Voting Panel">
+      <div className="panel-head">
+        <div>
+          <h3>
+            <ClipboardCheck size={16} /> Interactive CAB &amp; ECAB Voting &amp; Sign-Off Panel
+          </h3>
+          <p>
+            Record formal CAB and Emergency CAB (ECAB) stage votes with approver ID, Segregation of Duties check, and immutable UTC timestamps.
+          </p>
+        </div>
+        <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+          <select
+            className="cab-risk-filter-select"
+            aria-label="Filter RFCs by risk level"
+            value={riskFilter}
+            onChange={(e) =>
+              setRiskFilter(e.target.value as 'ALL' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW')
+            }
+          >
+            <option value="ALL">All Risk Tiers ({riskCounts.ALL})</option>
+            <option value="CRITICAL">Critical Risk ({riskCounts.CRITICAL})</option>
+            <option value="HIGH">High Risk ({riskCounts.HIGH})</option>
+            <option value="MEDIUM">Medium Risk ({riskCounts.MEDIUM})</option>
+            <option value="LOW">Low Risk ({riskCounts.LOW})</option>
+          </select>
+          <div className="seg-filter" role="tablist" aria-label="Governance Body Filter">
+            {(
+              [
+                { id: 'ALL', label: `All Votes (${immutableLedger.length})` },
+                { id: 'CAB', label: 'CAB Governance' },
+                { id: 'ECAB', label: 'Emergency (ECAB)' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={bodyFilter === tab.id ? 'active' : ''}
+                onClick={() => setBodyFilter(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {voteNotice && (
+        <div
+          className="notice cab-notice-fade-in"
+          style={{ borderColor: 'rgba(16, 185, 129, 0.45)', color: '#6ee7b7', marginBottom: 10 }}
+        >
+          <CheckCircle2 size={14} /> {voteNotice}
+        </div>
+      )}
+      {voteError && (
+        <div className="notice cab-notice-fade-in" style={{ marginBottom: 10 }}>
+          <AlertTriangle size={14} /> {voteError}
+        </div>
+      )}
+
+      <div className="cab-voting-workbench">
+        <div className="cab-voting-selector">
+          <div className="cab-voting-subhead">
+            <span>Select RFC for Voting / Inspection</span>
+            <small className="tabular-nums">
+              {filteredRfcs.filter((c) => c.status === 'PENDING_APPROVAL').length} awaiting sign-off
+            </small>
+          </div>
+          <div className="cab-rfc-queue-list">
+            {filteredRfcs.length ? (
+              filteredRfcs.slice(0, 8).map((c) => {
+                const ecab = isEcabType(c.changeType);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`cab-rfc-queue-item ${activeRfc?.id === c.id ? 'selected' : ''}`}
+                    onClick={() => {
+                      setSelectedRfcId(c.id);
+                      setVoteNotice('');
+                      setVoteError('');
+                    }}
+                  >
+                    <div className="cab-rfc-queue-top">
+                      <span className="record-key tabular-nums">{c.changeKey}</span>
+                      <span className={`cab-track-tag ${ecab ? 'ecab' : 'cab'}`}>
+                        {ecab ? 'ECAB' : 'CAB'}
+                      </span>
+                      <span className={`status-pill ${c.status.toLowerCase()}`}>
+                        {formatStatus(c.status)}
+                      </span>
+                    </div>
+                    <b>{c.title}</b>
+                    <small className="tabular-nums">
+                      Stage: {c.nextStage || 'CAB'} · Risk: {c.riskScore ?? '—'}/16 ({getChangeRiskTier(c)})
+                    </small>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="empty" style={{ padding: '18px 10px' }}>
+                No RFCs match the selected risk tier filter.
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="cab-voting-console">
+          {activeRfc ? (
+            <>
+              <div className="cab-console-header">
+                <div>
+                  <div className="compact-title-line">
+                    <span className="record-key tabular-nums">{activeRfc.changeKey}</span>
+                    <span className={`cab-track-tag ${isEcabType(activeRfc.changeType) ? 'ecab' : 'cab'}`}>
+                      {isEcabType(activeRfc.changeType) ? 'ECAB TRACK' : 'CAB TRACK'}
+                    </span>
+                    <RiskLevelBadge
+                      level={getChangeRiskTier(activeRfc)}
+                      label={`${activeRfc.riskScore ?? '—'}/16 ${getChangeRiskTier(activeRfc)}`}
+                    />
+                  </div>
+                  <h4 style={{ margin: '6px 0 4px', color: '#f8fafc', fontSize: 15 }}>
+                    {activeRfc.title}
+                  </h4>
+                  <p className="cat-meta-text tabular-nums" style={{ margin: 0 }}>
+                    Requester: <b>{activeRfc.requester}</b> · Implementer: <b>{activeRfc.implementer || 'Unassigned'}</b> · CAB Quorum: <b>{activeCabVotes}/{requiredQuorum}</b>
+                  </p>
+                </div>
+                {onSelectChange && (
+                  <button
+                    type="button"
+                    className="btn-inline"
+                    onClick={() => onSelectChange(activeRfc.id)}
+                  >
+                    Open Full RFC <ArrowUpRight size={12} />
+                  </button>
+                )}
+              </div>
+
+              <div className="cab-approver-identity">
+                <span>
+                  <Users size={13} /> Signing Approver ID: <b>{approverId}</b> ({approverRole})
+                </span>
+                <span className={sodSelfConflict ? 'sod-warn' : 'sod-ok'}>
+                  {sodSelfConflict
+                    ? 'SoD Warning: Approver matches RFC Requester'
+                    : 'SoD Verified: Independent Reviewer'}
+                </span>
+              </div>
+
+              <div className="cab-vote-form-grid">
+                <label>
+                  Governance Approval Stage
+                  <select
+                    value={stageOverride}
+                    onChange={(e) => setStageOverride(e.target.value)}
+                  >
+                    <option value="SECURITY">SECURITY (InfoSec Gate)</option>
+                    <option value="BUSINESS">BUSINESS (Service Owner)</option>
+                    <option value="TECHNICAL">TECHNICAL (Architecture / Ops)</option>
+                    <option value="CAB">CAB (Board / ECAB Sign-Off)</option>
+                  </select>
+                </label>
+                <label>
+                  Decision Rationale / Review Notes *
+                  <input
+                    type="text"
+                    value={rationale}
+                    onChange={(e) => setRationale(e.target.value)}
+                    placeholder="Record evidence check, UAT verification, or deferral rationale..."
+                  />
+                </label>
+                <label className="full">
+                  Conditional Approval Stipulations (optional)
+                  <input
+                    type="text"
+                    value={conditions}
+                    onChange={(e) => setConditions(e.target.value)}
+                    placeholder="e.g. Confirm DB snapshot & DR standby team 30m prior to cutover..."
+                  />
+                </label>
+              </div>
+
+              <div className="cab-vote-action-bar">
+                {activeRfc.status !== 'PENDING_APPROVAL' && (
+                  <span className="cat-meta-text">
+                    Current RFC status is <b>{formatStatus(activeRfc.status)}</b>. Voting applies when status is Pending Approval.
+                  </span>
+                )}
+                <div className="row-actions" style={{ flexWrap: 'wrap', marginLeft: 'auto' }}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={busy || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
+                    onClick={() => castVote('APPROVE')}
+                  >
+                    <CheckCircle2 size={14} /> Approve
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-inline primary"
+                    disabled={busy || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
+                    onClick={() => castVote('APPROVE_CONDITIONAL')}
+                  >
+                    Approve w/ Conditions
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-inline"
+                    disabled={busy || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
+                    onClick={() => castVote('DEFER')}
+                  >
+                    Defer
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-inline danger"
+                    disabled={busy || activeRfc.status !== 'PENDING_APPROVAL' || sodSelfConflict}
+                    onClick={() => castVote('REJECT')}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="empty">No change requests match the selected governance track and risk tier.</div>
+          )}
+        </div>
+      </div>
+
+      <div className="cab-ledger-section">
+        <div className="cab-voting-subhead" style={{ marginBottom: 8 }}>
+          <span>
+            <LockKeyhole size={13} /> Immutable CAB &amp; ECAB Sign-Off Timestamp Ledger
+          </span>
+          <small className="tabular-nums">
+            {immutableLedger.length} immutable sign-off records
+            {riskFilter !== 'ALL' ? ` · ${riskFilter} TIER` : ''}
+          </small>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>RFC KEY</th>
+                <th>RISK TIER</th>
+                <th>BODY</th>
+                <th>STAGE</th>
+                <th>APPROVER ID &amp; ROLE</th>
+                <th>DECISION STATE</th>
+                <th>RATIONALE / CONDITIONS</th>
+                <th>IMMUTABLE TIMESTAMP</th>
+              </tr>
+            </thead>
+            <tbody>
+              {immutableLedger.length ? (
+                immutableLedger.slice(0, 12).map((entry) => {
+                  const isNewlyRecorded = recentDecisionIds.includes(entry.id);
+                  return (
+                    <tr
+                      key={entry.id}
+                      className={isNewlyRecorded ? 'cab-row-fade-in' : undefined}
+                      style={{ cursor: onSelectChange ? 'pointer' : 'default' }}
+                      onClick={() => onSelectChange?.(entry.changeId)}
+                    >
+                      <td>
+                        <b className="record-key tabular-nums">{entry.changeKey}</b>
+                        <small>{entry.changeTitle.slice(0, 32)}</small>
+                      </td>
+                      <td>
+                        <RiskLevelBadge level={entry.riskTier} />
+                      </td>
+                      <td>
+                        <span className={`cab-track-tag ${entry.body === 'ECAB' ? 'ecab' : 'cab'}`}>
+                          {entry.body}
+                        </span>
+                      </td>
+                      <td>{entry.stage}</td>
+                      <td>
+                        <b>{entry.approver}</b>
+                        <small>{entry.approverRole}</small>
+                      </td>
+                      <td>
+                        <div className="cab-decision-cell">
+                          <span
+                            className={`status-pill ${
+                              entry.decision === 'APPROVE'
+                                ? 'approved'
+                                : entry.decision === 'APPROVE_CONDITIONAL'
+                                ? 'in_progress'
+                                : entry.decision === 'DEFER'
+                                ? 'pending_approval'
+                                : 'rejected'
+                            } ${isNewlyRecorded ? 'cab-decision-pill-highlight' : ''}`}
+                          >
+                            {formatStatus(entry.decision)}
+                          </span>
+                          {isNewlyRecorded && (
+                            <span className="cab-new-badge">NEWLY RECORDED</span>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <span>{entry.comments}</span>
+                        {entry.conditions && <small>Condition: {entry.conditions}</small>}
+                      </td>
+                      <td className="tabular-nums">
+                        <b>{new Date(entry.decidedAt).toLocaleString()}</b>
+                        <small>{new Date(entry.decidedAt).toISOString()}</small>
+                      </td>
+                    </tr>
+                  );
+                })
+              ) : (
+                <tr>
+                  <td colSpan={8} className="empty">
+                    No CAB or ECAB sign-offs match the active governance body and risk tier filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function ChangeWorkspaceView({
   data,
   mode,
+  authUser,
   onReload,
   onAdvanceWorkflow,
   onNavigate,
@@ -298,6 +1105,7 @@ export function ChangeWorkspaceView({
 }: {
   data: EnterpriseOverviewData;
   mode: 'CHANGE' | 'CALENDAR';
+  authUser?: AuthUser | null;
   onReload: () => Promise<void>;
   onAdvanceWorkflow?: (domain: WorkflowEntityDomain, id: string, stepIndex: number) => Promise<void>;
   onNavigate?: (target: string) => void;
@@ -509,14 +1317,34 @@ export function ChangeWorkspaceView({
       )}
 
       {workspaceTab === 'CAB_AGENDA' && (
-        <CabMeetingAgendaPanel
-          agenda={data.cabAgenda}
-          busy={busy}
-          onSelectChange={setSelectedId}
-          onVoteChange={(id, stage, decision, comments) =>
-            runLifecycle(() => decideChange(id, { stage, decision, comments }))
-          }
-        />
+        <>
+          <CabMeetingAgendaPanel
+            agenda={data.cabAgenda}
+            busy={busy}
+            onSelectChange={setSelectedId}
+            onVoteChange={(id, stage, decision, comments) =>
+              runLifecycle(() => decideChange(id, { stage, decision, comments }))
+            }
+          />
+          <CabEcabVotingSignoffPanel
+            changes={data.allChanges}
+            authUser={authUser}
+            busy={busy}
+            onSelectChange={setSelectedId}
+            onVoteChange={(id, stage, decision, comments, conditions) =>
+              runLifecycle(() => decideChange(id, { stage, decision, comments, conditions }))
+            }
+          />
+          <DynamicRiskMatrixValidationCard
+            changes={data.allChanges}
+            selectedChangeId={selectedId}
+            onSelectChange={setSelectedId}
+            busy={busy}
+            onApplyRiskMatrix={(id, payload) =>
+              runLifecycle(() => assessChange(id, payload))
+            }
+          />
+        </>
       )}
 
       {workspaceTab === 'PORTFOLIO' && (
@@ -970,6 +1798,29 @@ export function ChangeWorkspaceView({
           </div>
         </section>
       </div>
+      )}
+
+      {workspaceTab === 'PORTFOLIO' && (
+        <>
+          <DynamicRiskMatrixValidationCard
+            changes={data.allChanges}
+            selectedChangeId={selectedId}
+            onSelectChange={setSelectedId}
+            busy={busy}
+            onApplyRiskMatrix={(id, payload) =>
+              runLifecycle(() => assessChange(id, payload))
+            }
+          />
+          <CabEcabVotingSignoffPanel
+            changes={data.allChanges}
+            authUser={authUser}
+            busy={busy}
+            onSelectChange={setSelectedId}
+            onVoteChange={(id, stage, decision, comments, conditions) =>
+              runLifecycle(() => decideChange(id, { stage, decision, comments, conditions }))
+            }
+          />
+        </>
       )}
 
       {workspaceTab === 'PORTFOLIO' && (
@@ -3298,237 +4149,6 @@ export function ComplianceAuditView({
       <EvidenceVaultPanel entityType="COMPLIANCE" title="Compliance & Audit Protected Evidence Vault" />
 
       <ImmutableAuditPanel />
-    </div>
-  );
-}
-
-export function IntegrationsAutomationView({
-  data,
-  onToggleAutomation,
-  onRunAutomation,
-  busyId,
-}: {
-  data: EnterpriseOverviewData;
-  onToggleAutomation: (id: string) => void;
-  onRunAutomation: (id: string) => void;
-  busyId: string | null;
-}) {
-  const [dispatchSignal, setDispatchSignal] = useState(0);
-  const [dispatchNotice, setDispatchNotice] = useState('');
-  const [testingConnId, setTestingConnId] = useState<string | null>(null);
-
-  const handleTestConnector = async (id: string) => {
-    setTestingConnId(id);
-    setDispatchNotice('');
-    try {
-      const res = await testIntegrationConnector(id);
-      setDispatchNotice(
-        `${res.connector.name}: ${res.delivery.status} (${res.delivery.lastError || `HTTP ${res.delivery.httpStatus || 200}`})`
-      );
-      setDispatchSignal((n) => n + 1);
-    } catch (err: any) {
-      setDispatchNotice(err?.message || 'Unable to test connector dispatch.');
-    } finally {
-      setTestingConnId(null);
-    }
-  };
-
-  const connectedCount = useMemo(
-    () => data.integrations.filter((i) => i.status === 'CONNECTED').length,
-    [data.integrations]
-  );
-  const warningCount = useMemo(
-    () => data.integrations.filter((i) => i.status !== 'CONNECTED').length,
-    [data.integrations]
-  );
-  const activeRules = useMemo(
-    () => data.automationRules.filter((r) => r.enabled).length,
-    [data.automationRules]
-  );
-  const totalRuns = useMemo(
-    () => data.automationRules.reduce((sum, r) => sum + r.executionsCount, 0),
-    [data.automationRules]
-  );
-
-  return (
-    <div className="cat-stack">
-      <div className="insight-grid">
-        <div className="insight-card static-card">
-          <div className="insight-icon green">
-            <CloudCog size={18} />
-          </div>
-          <div className="insight-label">Connected feeds</div>
-          <div className="insight-value tabular-nums">
-            {connectedCount}/{data.integrations.length}
-          </div>
-          <TrendIndicator
-            changePct={calcPctDelta(connectedCount, 10)}
-            higherIsBetter={true}
-            period="vs last week"
-          />
-          <div className="insight-detail">SIEM, SOAR, IAM, CMDB &amp; PKI</div>
-        </div>
-
-        <div className="insight-card static-card">
-          <div className="insight-icon amber">
-            <AlertTriangle size={18} />
-          </div>
-          <div className="insight-label">Connectors with warnings</div>
-          <div className="insight-value tabular-nums">{warningCount}</div>
-          <TrendIndicator
-            changePct={calcPctDelta(warningCount, 3)}
-            higherIsBetter={false}
-            period="vs last week"
-          />
-          <div className="insight-detail">Certificate or webhook attention</div>
-        </div>
-
-        <div className="insight-card static-card">
-          <div className="insight-icon blue">
-            <Workflow size={18} />
-          </div>
-          <div className="insight-label">Active SOAR rules</div>
-          <div className="insight-value tabular-nums">
-            {activeRules}/{data.automationRules.length}
-          </div>
-          <TrendIndicator
-            changePct={calcPctDelta(activeRules, 6)}
-            higherIsBetter={true}
-            period="vs last week"
-          />
-          <div className="insight-detail">Event-driven playbooks armed</div>
-        </div>
-
-        <div className="insight-card static-card">
-          <div className="insight-icon purple">
-            <Play size={18} />
-          </div>
-          <div className="insight-label">Automated executions</div>
-          <div className="insight-value tabular-nums">{totalRuns}</div>
-          <TrendIndicator
-            changePct={calcPctDelta(totalRuns, 360)}
-            higherIsBetter={true}
-            period="vs last week"
-          />
-          <div className="insight-detail">Cross-module actions triggered</div>
-        </div>
-      </div>
-
-      <div className="admin-grid second-row">
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h3>
-                <CloudCog size={16} /> Banking infrastructure connectors (Phase 16)
-              </h3>
-              <p>13 enterprise connectors across identity, SIEM/SOAR, scanners, CBS &amp; PKI</p>
-            </div>
-          </div>
-          <div className="compact-list">
-            {dispatchNotice && (
-              <div className="notice" style={{ marginBottom: 8 }}>
-                <CheckCircle2 size={14} /> {dispatchNotice}
-              </div>
-            )}
-            {data.integrations.map((intg) => (
-              <div className="compact-row static" key={intg.id}>
-                <div className="compact-main">
-                  <div className="compact-title-line">
-                    <span className="record-key">{intg.category}</span>
-                    <b>{intg.name}</b>
-                  </div>
-                  <div className="cat-meta-text">
-                    {intg.purpose} · {intg.protocol} · Synced {intg.lastSync}
-                  </div>
-                </div>
-                <div className="row-actions">
-                  <span
-                    className={`status-pill ${
-                      intg.status === 'CONNECTED' ? 'approved' : 'pending'
-                    }`}
-                  >
-                    {intg.status.toLowerCase()}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-inline"
-                    disabled={testingConnId === intg.id}
-                    onClick={() => handleTestConnector(intg.id)}
-                  >
-                    Test Dispatch
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h3>
-                <Workflow size={16} /> Event-driven security &amp; ITSM automations
-              </h3>
-              <p>Automated cross-module orchestration rules</p>
-            </div>
-          </div>
-          <div className="compact-list">
-            {data.automationRules.map((rule) => (
-              <div className="failed-item" key={rule.id}>
-                <div className="failed-top">
-                  <div>
-                    <span className="record-key tabular-nums">
-                      {rule.id} · {rule.executionsCount} runs · Last {rule.lastTriggered}
-                    </span>
-                    <b>{rule.trigger}</b>
-                  </div>
-                  <div className="row-actions">
-                    <button
-                      className="btn-inline"
-                      disabled={busyId === rule.id}
-                      onClick={() => onToggleAutomation(rule.id)}
-                    >
-                      {rule.enabled ? 'Disable' : 'Enable'}
-                    </button>
-                    <button
-                      className="btn-inline primary"
-                      disabled={busyId === rule.id || !rule.enabled}
-                      onClick={() => onRunAutomation(rule.id)}
-                    >
-                      <Play size={11} /> Test
-                    </button>
-                  </div>
-                </div>
-                <p className="failed-detail">{rule.action}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      <ConnectorDeliveryWorkersPanel refreshSignal={dispatchSignal} />
-
-      <section className="panel" style={{ marginTop: 18 }}>
-        <div className="panel-head">
-          <div>
-            <h3>
-              <ShieldAlert size={16} /> Shared SLA &amp; Escalation Ladder (BESPM Section 20)
-            </h3>
-            <p>Unified 5-level automated breach escalation chain across all 10 BITSCOM security &amp; IT modules</p>
-          </div>
-          <span className="data-tag">5 ESCALATION TIERS</span>
-        </div>
-        <div className="sla-grid">
-          {SLA_ESCALATION_LADDER.map((tier) => (
-            <div className="sla-tier-card" key={tier.level}>
-              <span className="record-key">{tier.level}</span>
-              <b>{tier.role}</b>
-              <p className="tabular-nums">Trigger: {tier.trigger}</p>
-              <small>Channel: {tier.channel}</small>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }

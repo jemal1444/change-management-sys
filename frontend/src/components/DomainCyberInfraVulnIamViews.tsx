@@ -171,8 +171,8 @@ export function DomainCyberInfraVulnIamView({
               <h3><Terminal size={16} /> SOAR Playbooks &amp; Automated Containment</h3>
               <p>Execute and toggle automated containment, patch escalation, and certificate renewal playbooks</p>
             </div>
-            <button type="button" className="btn-inline" onClick={() => onNavigate('INTEGRATIONS')}>
-              Integration Hub
+            <button type="button" className="btn-inline" onClick={() => onNavigate('SECURITY_OPS')}>
+              SOC Operations
             </button>
           </div>
           <div className="table-wrap">

@@ -880,7 +880,7 @@ export function SocDashboard({
                 </h3>
                 <p>Automated SIEM/EDR containment and ticketing orchestrations</p>
               </div>
-              <button type="button" className="text-btn" onClick={() => onNavigate('INTEGRATIONS')}>
+              <button type="button" className="text-btn" onClick={() => onNavigate('SOAR_AUTOMATION')}>
                 Manage playbooks <ArrowUpRight size={14} />
               </button>
             </div>
@@ -919,8 +919,8 @@ export function SocDashboard({
                 </h3>
                 <p>Real-time ingestion health across Core Banking security sensors</p>
               </div>
-              <button type="button" className="text-btn" onClick={() => onNavigate('INTEGRATIONS')}>
-                All connectors <ArrowUpRight size={14} />
+              <button type="button" className="text-btn" onClick={() => onNavigate('SIEM_MGMT')}>
+                SIEM telemetry <ArrowUpRight size={14} />
               </button>
             </div>
             <div className="compact-list">

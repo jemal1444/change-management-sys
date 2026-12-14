@@ -428,8 +428,8 @@ export function ItRiskAssessmentView({
               <h3>Business Impact Analysis (BIA) Summary</h3>
               <p>Tier-0 RTO/RPO tolerance limits feeding risk evaluation</p>
             </div>
-            <button type="button" className="btn-inline" onClick={() => onNavigate('BIA_MGMT')}>
-              Full BIA
+            <button type="button" className="btn-inline" onClick={() => onNavigate('CMDB_GRAPH')}>
+              CMDB Service Map
             </button>
           </div>
           <div className="compact-list">

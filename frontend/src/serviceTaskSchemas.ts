@@ -256,52 +256,6 @@ const IAM_FIELDS: TaskFieldDef[] = [
   },
 ];
 
-const RESILIENCE_FIELDS: TaskFieldDef[] = [
-  {
-    id: 'targetRto',
-    label: 'Recovery Time Objective (RTO) Target *',
-    type: 'text',
-    placeholder: 'e.g. 20 minutes (Tier-0 Core Banking)',
-    defaultValue: '20 minutes',
-  },
-  {
-    id: 'targetRpo',
-    label: 'Recovery Point Objective (RPO) Target *',
-    type: 'text',
-    placeholder: 'e.g. 5 minutes synchronous replication',
-    defaultValue: '5 minutes',
-  },
-  {
-    id: 'failoverSite',
-    label: 'DR Failover Site / Air-Gap Vault *',
-    type: 'text',
-    placeholder: 'e.g. Tier-3 Secondary DC / Immutable Air-Gap Vault',
-    defaultValue: 'Tier-3 Secondary DC (Active-Passive)',
-  },
-];
-
-const DEVSECOPS_FIELDS: TaskFieldDef[] = [
-  {
-    id: 'appOrApi',
-    label: 'Banking Application / API Endpoint *',
-    type: 'text',
-    placeholder: 'e.g. Mobile Banking API Gateway v2.4',
-  },
-  {
-    id: 'scannerGate',
-    label: 'SAST / DAST / SCA Security Gate Result *',
-    type: 'select',
-    options: ['Zero Critical/High (Gate Passed)', 'High Finding Under Remediation SLA', 'Blocked by Critical CVE — Exception Needed'],
-    defaultValue: 'Zero Critical/High (Gate Passed)',
-  },
-  {
-    id: 'pipelineRef',
-    label: 'Build / Release Tag & Approver *',
-    type: 'text',
-    placeholder: 'e.g. REL-2026.12.4 / AppSec Verified',
-  },
-];
-
 const VENDOR_FIELDS: TaskFieldDef[] = [
   {
     id: 'vendorEntity',
@@ -321,27 +275,6 @@ const VENDOR_FIELDS: TaskFieldDef[] = [
     label: 'ISO 27001 / SOC 2 / Exit Plan Scope *',
     type: 'text',
     placeholder: 'e.g. Annual due diligence + mTLS connectivity verified',
-  },
-];
-
-const AUTOMATION_FIELDS: TaskFieldDef[] = [
-  {
-    id: 'triggerCondition',
-    label: 'Automated Trigger / Webhook Event *',
-    type: 'text',
-    placeholder: 'e.g. Vendor latency > threshold / Critical SIEM event',
-  },
-  {
-    id: 'targetEndpoint',
-    label: 'Target Integration / Playbook Action *',
-    type: 'text',
-    placeholder: 'e.g. FortiSIEM + SMTP Email Relay + Notification Center',
-  },
-  {
-    id: 'guardrail',
-    label: 'Human-in-the-Loop / Rate-Limit Guardrail *',
-    type: 'text',
-    placeholder: 'e.g. Require maker-checker approval before destructive block',
   },
 ];
 
@@ -404,19 +337,6 @@ function buildSchema(
   };
 }
 
-const BCP_DR_WF = {
-  slaSummary: 'BIA Classify 24h · Plan Validate 48h · Backup Check 4h · Drill Sign-off 72h',
-  steps: customSteps([
-    { label: 'Process & Dependency Scoping', ownerRole: 'Business Owner', slaHours: 8, gate: 'CMDB Mapped', mandatory: true },
-    { label: 'RTO / RPO & MTD Calibration', ownerRole: 'Resilience Lead', slaHours: 16, gate: 'Tier-0 Threshold', mandatory: true },
-    { label: 'Replication & Air-Gap Verify', ownerRole: 'Backup & Storage', slaHours: 4, gate: 'SHA-256 Clean', mandatory: true },
-    { label: 'DR Runbook Readiness Sign-Off', ownerRole: 'IT Infra Lead', slaHours: 12, gate: 'Runbook Ready', mandatory: true },
-    { label: 'Tabletop / Live Failover Drill', ownerRole: 'SRE & Security', slaHours: 24 },
-    { label: 'RTO Achievement Audit', ownerRole: 'Internal Audit', slaHours: 48, gate: 'Evidence Archived' },
-    { label: 'Corrective Action & Closure', ownerRole: 'BCP Committee', slaHours: 72 },
-  ]),
-};
-
 const VENDOR_WF = {
   slaSummary: 'Triage 24h · Security DD 5d · SLA Baseline 48h · CISO Risk Sign 72h',
   steps: customSteps([
@@ -439,18 +359,6 @@ const IAM_WF = {
     { label: 'Security Manager Approval', ownerRole: 'IS Security Mgr', slaHours: 12, gate: 'Maker-Checker', mandatory: true },
     { label: 'PAM Vault / Session Provision', ownerRole: 'PAM Admin', slaHours: 12 },
     { label: 'Quarterly Access Certification', ownerRole: 'System Owner', slaHours: 720 },
-  ]),
-};
-
-const DEVSECOPS_WF = {
-  slaSummary: 'App Intake 4h · SAST/DAST Scan 12h · API Guard 24h · Release CAB 24h',
-  steps: customSteps([
-    { label: 'Release / App Registration', ownerRole: 'AppSec / DevOps', slaHours: 4, mandatory: true },
-    { label: 'SAST / SCA Dependency Gate', ownerRole: 'Pipeline Scanner', slaHours: 8, gate: 'Zero Critical CVE', mandatory: true },
-    { label: 'DAST & OWASP API Top 10 Check', ownerRole: 'AppSec Team', slaHours: 16, gate: 'WAF / mTLS OK', mandatory: true },
-    { label: 'CAB & Release Manager Sign-Off', ownerRole: 'CAB / Release', slaHours: 24, gate: 'Maker-Checker', mandatory: true },
-    { label: 'Production Canary Deployment', ownerRole: 'SRE', slaHours: 4 },
-    { label: 'Post-Deploy Security Verify', ownerRole: 'SOC / AppSec', slaHours: 12 },
   ]),
 };
 
@@ -547,48 +455,17 @@ export const SERVICE_TASK_SCHEMAS: Record<string, ServiceTaskSchema> = {
   SOD_MATRIX: buildSchema('SOD_MATRIX', '07. Identity & Access', 'Segregation of Duties (SoD) Rule / Conflict Review', 'Evaluate conflicting roles and enforce server-side maker-checker block.', 'RISK', 'CRITICAL', 'Identity & IAM', 'SOD-RULE-ENGINE', 'Compliance & IAM', IAM_FIELDS, IAM_WF),
   ACCESS_CERTIFICATION: buildSchema('ACCESS_CERTIFICATION', '07. Identity & Access', 'Periodic User Access Recertification Campaign', 'Launch quarterly entitlement review across Core Banking, SWIFT, and RBAC.', 'TICKET', 'HIGH', 'Identity & IAM', 'CERT-Q4-2026', 'System & Biz Owners', IAM_FIELDS, IAM_WF),
 
-  // 08. Business Resilience
-  BCP_MGMT: buildSchema('BCP_MGMT', '08. Business Resilience', 'Business Continuity Plan (BCP) Update', 'Register or review critical banking continuity plan and alternate site readiness.', 'RISK', 'HIGH', 'Core Banking', 'BCP-CORE-LEDGER', 'Enterprise Resilience', RESILIENCE_FIELDS, BCP_DR_WF),
-  DR_MGMT: buildSchema('DR_MGMT', '08. Business Resilience', 'Disaster Recovery (DR) Runbook & Failover Prep', 'Update Tier-0 DR failover runbook validating RTO/RPO replication lag targets.', 'CHANGE', 'HIGH', 'Core Banking', 'CBS-DB-DR-01', 'Infrastructure & DR Ops', RESILIENCE_FIELDS, BCP_DR_WF),
-  BIA_MGMT: buildSchema('BIA_MGMT', '08. Business Resilience', 'Business Impact Analysis (BIA) Assessment', 'Quantify MTD, hourly financial impact, and upstream/downstream CI dependencies.', 'RISK', 'HIGH', 'Treasury & Clearing', 'BIA-SWIFT-03', 'Business Continuity', RESILIENCE_FIELDS, BCP_DR_WF),
-  BACKUP_MGMT: buildSchema('BACKUP_MGMT', '08. Business Resilience', 'Immutable Backup & Restore Verification', 'Log air-gapped snapshot integrity check and SHA-256 restore test.', 'PATCH', 'HIGH', 'Storage & Backup', 'SAN-COREDB-01', 'Backup Operations', RESILIENCE_FIELDS, BCP_DR_WF),
-  RESILIENCE_TESTING: buildSchema('RESILIENCE_TESTING', '08. Business Resilience', 'DR Failover Drill & Resilience Exercise', 'Schedule and log live failover or tabletop restore drill with achieved RTO.', 'CHANGE', 'HIGH', 'Core Banking', 'DRT-FAILOVER-SUITE', 'Enterprise Resilience', RESILIENCE_FIELDS, BCP_DR_WF, 'RESILIENCE_TEST'),
-  SERVICE_AVAILABILITY: buildSchema('SERVICE_AVAILABILITY', '08. Business Resilience', 'Tier-0 Business Service Availability Review', 'Track channel uptime SLA across Core Banking, Mobile, USSD, and SWIFT.', 'INCIDENT', 'HIGH', 'Digital Banking', 'SVC-MOBILE', 'Service Reliability', RESILIENCE_FIELDS, BCP_DR_WF),
+  // 08. Vendor & Third Parties
+  VENDOR_REGISTER: buildSchema('VENDOR_REGISTER', '08. Vendor & Third Parties', 'Third-Party Vendor Onboarding Entry', 'Register banking supplier with data classification, tier, and contract renewal.', 'ASSET', 'HIGH', 'Third-party Integration', 'VENDOR-REGISTER', 'Vendor Management', VENDOR_FIELDS, VENDOR_WF),
+  VENDOR_DUE_DILIGENCE: buildSchema('VENDOR_DUE_DILIGENCE', '08. Vendor & Third Parties', 'Vendor Security Due Diligence Assessment', 'Review ISO 27001, SOC 2 Type II, PCI/SWIFT attestations, and bridge letters.', 'RISK', 'HIGH', 'Third-party Integration', 'VENDOR-DD-QUEUE', 'Third-Party Risk', VENDOR_FIELDS, VENDOR_WF),
+  THIRD_PARTY_RISK: buildSchema('THIRD_PARTY_RISK', '08. Vendor & Third Parties', 'Third-Party Residual Risk & Concentration Case', 'Score vendor exposure, threshold exceptions, and 4th-party concentration risk.', 'RISK', 'CRITICAL', 'Third-party Integration', 'TPRM-ENGINE', 'Risk Owner / TPRM', VENDOR_FIELDS, VENDOR_WF),
+  EXTERNAL_CONNECTIVITY: buildSchema('EXTERNAL_CONNECTIVITY', '08. Vendor & Third Parties', 'External Partner Connectivity / mTLS Cutover', 'Replace legacy partner TLS/IPsec tunnels with mTLS 1.3 and strict allowlists.', 'CHANGE', 'HIGH', 'Third-party Integration', 'PARTNER-API-01', 'Network Security', VENDOR_FIELDS, VENDOR_WF),
 
-  // 09. DevSecOps & Applications
-  APP_SECURITY: buildSchema('APP_SECURITY', '09. DevSecOps & Applications', 'Banking Application Security Review', 'Conduct architecture threat modeling and security gate review for Tier-0/1 apps.', 'TICKET', 'HIGH', 'Digital Banking', 'APP-MOBILE-01', 'AppSec Engineering', DEVSECOPS_FIELDS, DEVSECOPS_WF),
-  SECURE_SDLC: buildSchema('SECURE_SDLC', '09. DevSecOps & Applications', 'Secure SDLC Release Gate Evaluation', 'Verify mandatory SAST, DAST, SCA, and peer-review gates prior to release.', 'CHANGE', 'HIGH', 'Digital Banking', 'SDLC-PIPELINE-01', 'Release & AppSec', DEVSECOPS_FIELDS, DEVSECOPS_WF),
-  CODE_SECURITY: buildSchema('CODE_SECURITY', '09. DevSecOps & Applications', 'SAST / DAST / Container Code Finding', 'Log vulnerable library or OWASP code defect with fix SLA.', 'PATCH', 'CRITICAL', 'Integration Bus', 'APP-CBS-BUS', 'DevSecOps Team', DEVSECOPS_FIELDS, DEVSECOPS_WF),
-  API_SECURITY: buildSchema('API_SECURITY', '09. DevSecOps & Applications', 'Banking API Security Policy & OWASP Top 10 Check', 'Register API endpoint mTLS, rate-limiting, PII masking, and WAF rule compliance.', 'TICKET', 'HIGH', 'Digital Banking', 'API-GW-PROD', 'API Security Ops', DEVSECOPS_FIELDS, DEVSECOPS_WF),
-  RELEASE_GOVERNANCE: buildSchema('RELEASE_GOVERNANCE', '09. DevSecOps & Applications', 'Production Release Governance Approval', 'Link application artifact tag to CAB change authorization.', 'CHANGE', 'HIGH', 'Digital Banking', 'REL-MOBILE-2026', 'Release Manager', DEVSECOPS_FIELDS, DEVSECOPS_WF),
-  CONFIG_BASELINES: buildSchema('CONFIG_BASELINES', '09. DevSecOps & Applications', 'CI/CD & Infrastructure Config Baseline Task', 'Enforce hardened server/DB baseline prior to pipeline promotion.', 'ASSET', 'HIGH', 'Core Infrastructure', 'CFG-CIS-BASELINE', 'Platform Engineering', DEVSECOPS_FIELDS, DEVSECOPS_WF),
-
-  // 10. Vendor & Third Parties
-  VENDOR_REGISTER: buildSchema('VENDOR_REGISTER', '10. Vendor & Third Parties', 'Third-Party Vendor Onboarding Entry', 'Register banking supplier with data classification, tier, and contract renewal.', 'ASSET', 'HIGH', 'Third-party Integration', 'VENDOR-REGISTER', 'Vendor Management', VENDOR_FIELDS, VENDOR_WF),
-  VENDOR_DUE_DILIGENCE: buildSchema('VENDOR_DUE_DILIGENCE', '10. Vendor & Third Parties', 'Vendor Security Due Diligence Assessment', 'Review ISO 27001, SOC 2 Type II, PCI/SWIFT attestations, and bridge letters.', 'RISK', 'HIGH', 'Third-party Integration', 'VENDOR-DD-QUEUE', 'Third-Party Risk', VENDOR_FIELDS, VENDOR_WF),
-  THIRD_PARTY_RISK: buildSchema('THIRD_PARTY_RISK', '10. Vendor & Third Parties', 'Third-Party Residual Risk & Concentration Case', 'Score vendor exposure, threshold exceptions, and 4th-party concentration risk.', 'RISK', 'CRITICAL', 'Third-party Integration', 'TPRM-ENGINE', 'Risk Owner / TPRM', VENDOR_FIELDS, VENDOR_WF),
-  CONTRACT_MGMT: buildSchema('CONTRACT_MGMT', '10. Vendor & Third Parties', 'Vendor Contract & Exit Portability Review', 'Track right-to-audit clauses, SLA penalties, and tested exit escrow plan.', 'RISK', 'MEDIUM', 'Procurement & Legal', 'VENDOR-CONTRACTS', 'Vendor Governance', VENDOR_FIELDS, VENDOR_WF),
-  VENDOR_SLA: buildSchema('VENDOR_SLA', '10. Vendor & Third Parties', 'Vendor Response-Time SLA Breach Escalation', 'Register contractual latency/uptime SLA breach & dispatch automated escalation.', 'INCIDENT', 'CRITICAL', 'Third-party Integration', 'VENDOR-SLA-MONITOR', 'Service & Vendor Ops', VENDOR_FIELDS, VENDOR_WF),
-  EXTERNAL_CONNECTIVITY: buildSchema('EXTERNAL_CONNECTIVITY', '10. Vendor & Third Parties', 'External Partner Connectivity / mTLS Cutover', 'Replace legacy partner TLS/IPsec tunnels with mTLS 1.3 and strict allowlists.', 'CHANGE', 'HIGH', 'Third-party Integration', 'PARTNER-API-01', 'Network Security', VENDOR_FIELDS, VENDOR_WF),
-
-  // 11. Automation & Integration
-  WORKFLOW_DESIGNER: buildSchema('WORKFLOW_DESIGNER', '11. Automation & Integration', 'Workflow Stage & Escalation Policy Change', 'Configure approval stages, SLA timers, and maker-checker workflow gates.', 'CHANGE', 'HIGH', 'Governance Platform', 'WF-ENGINE-01', 'Platform Architecture', AUTOMATION_FIELDS, AUTO_KNOW_WF),
-  INTEGRATIONS: buildSchema('INTEGRATIONS', '11. Automation & Integration', 'External Connector / Webhook Integration Task', 'Configure SIEM, SMTP, SOAR, or monitoring webhook delivery worker.', 'TICKET', 'HIGH', 'Integration Hub', 'INT-CONNECTOR-BUS', 'Integration Team', AUTOMATION_FIELDS, AUTO_KNOW_WF),
-  API_MANAGEMENT: buildSchema('API_MANAGEMENT', '11. Automation & Integration', 'Internal / Partner API Gateway Onboarding', 'Publish API endpoint with OAuth2/mTLS quotas and WAF inspection.', 'CHANGE', 'HIGH', 'Digital Banking', 'API-GW-PROD', 'API Platform Ops', AUTOMATION_FIELDS, AUTO_KNOW_WF),
-  NOTIFICATION_CENTER: buildSchema('NOTIFICATION_CENTER', '11. Automation & Integration', 'Escalation Routing & Alert Channel Rule', 'Define automated SMS, Email Relay, SIEM, and in-app escalation targets.', 'TICKET', 'MEDIUM', 'Notification Hub', 'NTF-DISPATCHER', 'Operations Center', AUTOMATION_FIELDS, AUTO_KNOW_WF),
-  SOAR_PLAYBOOKS: buildSchema('SOAR_PLAYBOOKS', '11. Automation & Integration', 'SOAR Automated Response Playbook Task', 'Author or validate automated containment & incident-creation rule.', 'CHANGE', 'HIGH', 'Cybersecurity Ops', 'SOAR-PLAYBOOK-ENGINE', 'SOC Automation', AUTOMATION_FIELDS, AUTO_KNOW_WF),
-  SCHEDULED_JOBS: buildSchema('SCHEDULED_JOBS', '11. Automation & Integration', 'Scheduled SLA Sweep & Retry Worker Job', 'Register or audit background SLA timer, cert expiry, or connector retry job.', 'TICKET', 'MEDIUM', 'Governance Platform', 'WORKER-SCHEDULER', 'Platform SRE', AUTOMATION_FIELDS, AUTO_KNOW_WF),
-
-  // 12. Knowledge & Administration
-  KNOWLEDGE_BASE: buildSchema('KNOWLEDGE_BASE', '12. Knowledge & Administration', 'Knowledge Base / KEDB Article', 'Publish verified banking workaround or architecture knowledge entry.', 'TICKET', 'LOW', 'Governance & Operations', 'KEDB-REPO', 'Platform Engineering', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF, 'KNOWLEDGE_KB'),
-  SOP_REPOSITORY: buildSchema('SOP_REPOSITORY', '12. Knowledge & Administration', 'Standard Operating Procedure (SOP)', 'Publish controlled banking runbook with mandatory verification checkpoints.', 'TICKET', 'MEDIUM', 'Governance & Operations', 'SOP-REPO', 'IT Operations & Security', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF, 'KNOWLEDGE_SOP'),
-  REPORTS_ANALYTICS: buildSchema('REPORTS_ANALYTICS', '12. Knowledge & Administration', 'Board / Regulatory Reporting Pack Task', 'Prepare scheduled regulatory compliance or executive KPI report extract.', 'TICKET', 'MEDIUM', 'Executive Reporting', 'BI-ANALYTICS', 'Governance Reporting', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
-  USER_MGMT: buildSchema('USER_MGMT', '12. Knowledge & Administration', 'Built-in RBAC Account Lifecycle Request', 'Track user provisioning, role assignment, suspension, and SoD check.', 'TICKET', 'HIGH', 'Identity & RBAC', 'RBAC-USER-STORE', 'IS Security Director', IAM_FIELDS, IAM_WF),
-  SYSTEM_CONFIG: buildSchema('SYSTEM_CONFIG', '12. Knowledge & Administration', 'Platform Security & SLA Configuration Change', 'Modify critical SLA timers, MFA policy, or blackout strictness.', 'CHANGE', 'HIGH', 'Governance Platform', 'SYS-CONFIG', 'System Administration', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
-  AUDIT_TRAIL: buildSchema('AUDIT_TRAIL', '12. Knowledge & Administration', 'Audit Ledger Integrity Verification Task', 'Log scheduled SHA-256 cryptographic chain verification or auditor export.', 'TICKET', 'HIGH', 'Immutable Audit Trail', 'AUDIT-LEDGER-01', 'Internal Audit', COMPLIANCE_FIELDS, 'COMPLIANCE'),
-  DEPLOYMENT: buildSchema('DEPLOYMENT', '12. Knowledge & Administration', 'On-Premises Production Ops & Backup Runbook', 'Register bare-metal/VM systemd deployment, TLS proxy, or DB backup action.', 'CHANGE', 'HIGH', 'Production Infrastructure', 'ONPREM-HOST-01', 'Linux SRE Team', INFRA_FIELDS, 'ASSET'),
-  ROADMAP: buildSchema('ROADMAP', '12. Knowledge & Administration', '20-Phase Delivery Gate Milestone', 'Record production readiness gate verification or delivery sign-off.', 'CHANGE', 'MEDIUM', 'Governance Program', 'ROADMAP-20-PHASE', 'Program Management', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
-  ENTERPRISE_SUITE: buildSchema('ENTERPRISE_SUITE', '12. Knowledge & Administration', 'Enterprise Suite Cross-Module Action', 'Initiate PKI, exception, vendor risk, or governance suite workflow record.', 'RISK', 'HIGH', 'Enterprise Governance', 'BITSCOM-SUITE', 'Enterprise Security', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
+  // 09. Platform Administration
+  REPORTS_ANALYTICS: buildSchema('REPORTS_ANALYTICS', '09. Platform Administration', 'Board / Regulatory Reporting Pack Task', 'Prepare scheduled regulatory compliance or executive KPI report extract.', 'TICKET', 'MEDIUM', 'Executive Reporting', 'BI-ANALYTICS', 'Governance Reporting', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
+  USER_MGMT: buildSchema('USER_MGMT', '09. Platform Administration', 'Built-in RBAC Account Lifecycle Request', 'Track user provisioning, role assignment, suspension, and SoD check.', 'TICKET', 'HIGH', 'Identity & RBAC', 'RBAC-USER-STORE', 'IS Security Director', IAM_FIELDS, IAM_WF),
+  SYSTEM_CONFIG: buildSchema('SYSTEM_CONFIG', '09. Platform Administration', 'Platform Security & SLA Configuration Change', 'Modify critical SLA timers, MFA policy, or blackout strictness.', 'CHANGE', 'HIGH', 'Governance Platform', 'SYS-CONFIG', 'System Administration', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
+  ENTERPRISE_SUITE: buildSchema('ENTERPRISE_SUITE', '09. Platform Administration', 'Enterprise Suite Cross-Module Action', 'Initiate PKI, exception, vendor risk, or governance suite workflow record.', 'RISK', 'HIGH', 'Enterprise Governance', 'BITSCOM-SUITE', 'Enterprise Security', KNOWLEDGE_ADMIN_FIELDS, AUTO_KNOW_WF),
 };
 
 export function getServiceTaskSchema(navKey: string): ServiceTaskSchema {
