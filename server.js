@@ -56,7 +56,9 @@ app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
+  if (process.env.BITSCOM_FRAME_DENY === 'true') {
+    res.setHeader('X-Frame-Options', 'DENY');
+  }
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   next();
@@ -66,7 +68,12 @@ app.use('/api/evidence', express.json({ limit: '8mb' }));
 app.use('/api/files', express.json({ limit: '8mb' }));
 app.use(express.json({ limit: '1mb' }));
 
-const PORT = Number(process.env.PORT || process.env.SERVER_PORT || 3000);
+const PORT = Number(
+  process.env.PORT ||
+    process.env.DEFAULT_APP_PORT ||
+    (process.env.SERVER_PORT && process.env.SERVER_PORT !== '8080' ? process.env.SERVER_PORT : 3000) ||
+    3000
+);
 const DATA_DIR = path.resolve(process.env.BITSCOM_DATA_DIR || path.join(__dirname, 'data'));
 const STATE_FILE = path.join(DATA_DIR, 'bitscom-state.json');
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
@@ -5039,14 +5046,19 @@ async function loadViteModule() {
 
 function getViteMiddleware() {
   if (!viteMiddlewarePromise) {
-    viteMiddlewarePromise = loadViteModule().then(({ createServer }) =>
-      createServer({
-        root: path.join(__dirname, 'frontend'),
-        configFile: path.join(__dirname, 'frontend', 'vite.config.ts'),
-        server: { middlewareMode: true, hmr: false },
-        appType: 'spa',
-      }).then((vite) => vite.middlewares)
-    );
+    viteMiddlewarePromise = loadViteModule()
+      .then(({ createServer }) =>
+        createServer({
+          root: path.join(__dirname, 'frontend'),
+          configFile: path.join(__dirname, 'frontend', 'vite.config.ts'),
+          server: { middlewareMode: true, hmr: false, ws: false },
+          appType: 'spa',
+        }).then((vite) => vite.middlewares)
+      )
+      .catch((err) => {
+        viteMiddlewarePromise = null;
+        throw err;
+      });
   }
   return viteMiddlewarePromise;
 }
@@ -5074,6 +5086,20 @@ app.use((err, _req, res, _next) => {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === __filename;
 if (isMain) {
+  workers.start(60_000);
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`BITSCOM server listening on http://0.0.0.0:${PORT}`);
+    if (!fs.existsSync(distIndex)) {
+      getViteMiddleware().catch((err) => {
+        console.error('Vite middleware pre-warm failed:', err);
+      });
+    }
+  });
+  httpServer.on('error', (err) => {
+    console.error(`BITSCOM server failed to bind port ${PORT}:`, err);
+    process.exitCode = 1;
+  });
+
   dbManager
     .init()
     .then(async (dbRes) => {
@@ -5082,16 +5108,10 @@ if (isMain) {
         if (dbSnap) applySnapshot(dbSnap);
         await evidenceVault.syncMetadataFromDb();
       }
-      workers.start(60_000);
-      app.listen(PORT, '0.0.0.0', () => {
-        console.log(`BITSCOM server listening on http://0.0.0.0:${PORT} (${dbRes.engine})`);
-      });
+      console.log(`BITSCOM persistence ready (${dbRes.engine})`);
     })
     .catch((err) => {
-      console.error('Failed to initialize BITSCOM server:', err);
-      app.listen(PORT, '0.0.0.0', () => {
-        console.log(`BITSCOM server listening on http://0.0.0.0:${PORT}`);
-      });
+      console.error('BITSCOM database initialization warning (using disk store):', err);
     });
 }
 

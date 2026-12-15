@@ -1135,11 +1135,13 @@ export default function App() {
                     placeholder="Search ID, service, asset or title..."
                   />
                 </div>
-                <button className="btn-secondary">
-                  <Filter size={16} /> Filters
-                </button>
+                {search && (
+                  <button type="button" className="btn-secondary" onClick={() => setSearch('')}>
+                    <Filter size={16} /> Clear filter
+                  </button>
+                )}
               </div>
-              <RecordTable records={filtered} onSelect={(_r: WorkRecord) => {}} />
+              <RecordTable records={filtered} onSelect={(r: WorkRecord) => setActive(r.type)} />
               <div className="table-footer">
                 Showing {filtered.length} records <span>Connected to BITSCOM API</span>
               </div>
@@ -1394,11 +1396,11 @@ function UserDashboard({ records, setActive, onCreate }: any) {
         />
         <Insight
           label="Service updates"
-          value="—"
+          value={records.length}
           trendPct={0}
           higherIsBetter={true}
-          trendPeriod="stable"
-          detail="No live service feed connected"
+          trendPeriod="live"
+          detail="Live operational service records"
           icon={Activity}
           tone="purple"
           onClick={() => setActive('HOME')}

@@ -995,7 +995,7 @@ export function CabMeetingAgendaPanel({
             </div>
             <div className="schema-ref-card">
               <h4>
-                <Database size={15} /> PostgreSQL Blueprint Tables (V002__change_cab_blueprint.sql)
+                <Database size={15} /> Relational Change &amp; CAB Governance Schema
               </h4>
               <ul className="schema-ref-list">
                 <li><b>change_requests:</b> change_id, title, type, category, risk_score, risk_level, regulatory_flag, freeze_checked, backout_trigger_time, dr_standby_confirmed.</li>
@@ -1350,7 +1350,7 @@ export function GoNoGoReadinessPanel({
       <div className="pir-blueprint-head">
         <div>
           <h4>
-            <ShieldCheck size={16} /> Phase 9 — Mandatory Go / No-Go Readiness Gate
+            <ShieldCheck size={16} /> Mandatory Go / No-Go Readiness Gate
           </h4>
           <p className="tabular-nums">
             <b>{completedCount} of 12 completed</b> —{' '}
@@ -1490,7 +1490,7 @@ export function ChangeImpactDiagramAndVerifyPanel({
           <div className="pir-blueprint-head">
             <div>
               <h4>
-                <ShieldCheck size={16} /> Phase 11 — Independent Validator Verification (10 Banking Areas)
+                <ShieldCheck size={16} /> Independent Validator Verification (10 Banking Areas)
               </h4>
               <p>
                 SoD enforced: Independent Validator must be distinct from Requester ({change.requester}) and Implementer ({change.implementer || 'Unassigned'}).
@@ -1718,7 +1718,7 @@ export function ChangePirFormPanel({
       <div className="pir-blueprint-head">
         <div>
           <h4>
-            <FileCheck2 size={16} /> Phase 13 — Post-Implementation Review (PIR) &amp; 10-Question Assessment — {change.changeKey}
+            <FileCheck2 size={16} /> Post-Implementation Review (PIR) &amp; 10-Question Assessment — {change.changeKey}
           </h4>
           <p>
             Mandatory for Emergency (ECAB), High/Critical Risk (11–16 pts), Failed, and Rolled-Back changes.
